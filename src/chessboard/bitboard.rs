@@ -1,8 +1,6 @@
 const FILE_B_TO_H_MASK: u64 = 0xFEFEFEFEFEFEFEFE;
 const FILE_A_TO_G_MASK: u64 = 0x7F7F7F7F7F7F7F7F;
 
-pub const INITIAL_BOARD_ALL_PIECES_MASK: u64 = 0xFFFF00000000FFFF;
-
 /// Represents a chess board using a 64 bit unsigned integer.
 /// Each bit represents a square in the board.
 #[repr(transparent)]
@@ -130,6 +128,8 @@ impl Bitboard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const INITIAL_BOARD_ALL_PIECES_MASK: u64 = 0xFFFF00000000FFFF;
 
     #[test]
     fn test_set() {
