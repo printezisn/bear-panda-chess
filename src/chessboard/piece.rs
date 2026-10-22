@@ -51,7 +51,7 @@ impl Piece {
             Self::BlackQueen => 9,
             Self::BlackKing => 10,
             Self::BlackPawn => 11,
-            _ => panic!("Invalid piece has no index."),
+            Self::Empty => panic!("Invalid piece has no index."),
         }
     }
 
@@ -70,7 +70,7 @@ impl Piece {
             | Self::BlackQueen
             | Self::BlackKing
             | Self::BlackPawn => PieceColor::Black,
-            _ => panic!("Invalid piece has no color."),
+            Self::Empty => panic!("Invalid piece has no color."),
         }
     }
 
@@ -83,7 +83,7 @@ impl Piece {
             Self::WhiteQueen | Self::BlackQueen => PieceType::Queen,
             Self::WhiteKing | Self::BlackKing => PieceType::King,
             Self::WhitePawn | Self::BlackPawn => PieceType::Pawn,
-            _ => panic!("Invalid piece has no type."),
+            Self::Empty => panic!("Invalid piece has no type."),
         }
     }
 }

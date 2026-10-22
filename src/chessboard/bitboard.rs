@@ -1,5 +1,5 @@
-const FILE_B_TO_H_MASK: u64 = 0xFEFEFEFEFEFEFEFE;
-const FILE_A_TO_G_MASK: u64 = 0x7F7F7F7F7F7F7F7F;
+const FILE_B_TO_H_MASK: u64 = 0xFEFE_FEFE_FEFE_FEFE;
+const FILE_A_TO_G_MASK: u64 = 0x7F7F_7F7F_7F7F_7F7F;
 
 /// Represents a chess board using a 64 bit unsigned integer.
 /// Each bit represents a square in the board.
@@ -38,12 +38,12 @@ impl Bitboard {
     }
 
     /// Returns the index of the least significant set bit in the bitboard, or None if no bits are set.
-    pub fn least_significant_set_bit(self) -> Option<u8> {
+    pub fn least_significant_set_bit(self) -> Option<u32> {
         if self.board == 0 {
             return None;
         }
 
-        Some(self.board.trailing_zeros() as u8)
+        Some(self.board.trailing_zeros())
     }
 
     /// Unsets the least significant bit
@@ -58,8 +58,8 @@ impl Bitboard {
     }
 
     /// Returns the total number of active bits (set bits) in the bitboard.
-    pub fn total_active_bits(self) -> u8 {
-        self.board.count_ones() as u8
+    pub fn total_active_bits(self) -> u32 {
+        self.board.count_ones()
     }
 
     /// Shifts all bitboard pieces to the left, while applying a mask

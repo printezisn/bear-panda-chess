@@ -1,3 +1,7 @@
+#![allow(dead_code)]
+#![allow(clippy::cast_possible_truncation)]
+#![allow(clippy::too_many_lines)]
+
 mod chessboard;
 
 use chessboard::piece::Piece;
@@ -24,7 +28,7 @@ fn print_bitboard(board: &[Piece; 64]) {
                 Piece::Empty => 'E',
             };
 
-            print!("{}  ", piece);
+            print!("{piece}  ");
         }
 
         println!();
@@ -32,7 +36,8 @@ fn print_bitboard(board: &[Piece; 64]) {
 }
 
 fn main() {
-    let (state, _) =
+    let state =
         State::from_fen_notation("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
-    print_bitboard(state.unwrap().squares());
+    print_bitboard(state.clone().unwrap().squares());
+    println!("{}", state.unwrap().get_fen_notation());
 }

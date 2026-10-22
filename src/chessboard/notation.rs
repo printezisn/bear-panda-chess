@@ -4,7 +4,7 @@ pub fn algebraic_position_to_index(position: &[u8]) -> Option<u8> {
         return None;
     }
 
-    let file = match position[0] {
+    let file: u8 = match position[0] {
         97 => 0,
         98 => 1,
         99 => 2,
@@ -20,7 +20,7 @@ pub fn algebraic_position_to_index(position: &[u8]) -> Option<u8> {
         return None;
     }
 
-    let rank = match position[1] {
+    let rank: u8 = match position[1] {
         49 => 0,
         50 => 1,
         51 => 2,
@@ -36,7 +36,7 @@ pub fn algebraic_position_to_index(position: &[u8]) -> Option<u8> {
         return None;
     }
 
-    Some((rank * 8 + file) as u8)
+    Some(rank * 8 + file)
 }
 
 /// Converts an index (0-63) to a position in algebraic notation (e.g. e4)
@@ -45,8 +45,8 @@ pub fn index_to_algebraic_position(index: u8) -> Option<[char; 2]> {
         return None;
     }
 
-    let rank = char::from_digit(((index >> 3) + 1) as u32, 10).unwrap();
-    let file = char::from_u32((97 + (index & 7)) as u32).unwrap();
+    let rank = char::from_digit(u32::from((index >> 3) + 1), 10).unwrap();
+    let file = char::from_u32(u32::from(97 + (index & 7))).unwrap();
 
     Some([file, rank])
 }

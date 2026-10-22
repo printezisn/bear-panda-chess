@@ -1,12 +1,11 @@
-use crate::chessboard::piece::PieceColor;
-
 use super::bitboard::Bitboard;
 use super::fen::FenNotationError;
 use super::fen::FenState;
 use super::piece::Piece;
+use super::piece::PieceColor;
 
 /// Represents a state in the chessboard
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct State {
     piece_bitboard: [Bitboard; 12],
     white_occupancy_bitboard: Bitboard,
@@ -38,15 +37,9 @@ impl State {
     }
 
     /// Creates a state object out of a FEN notation
-    pub fn from_fen_notation(fen_notation: &str) -> (Option<Self>, Option<FenNotationError>) {
+    pub fn from_fen_notation(fen_notation: &str) -> Result<Self, FenNotationError> {
         let mut state = Self::new();
-        let (fen_state_option, error) = FenState::from_fen_notation(fen_notation);
-
-        if !error.is_none() {
-            return (None, error);
-        }
-
-        let fen_state = fen_state_option.unwrap();
+        let fen_state = FenState::from_fen_notation(fen_notation)?;
 
         state.squares = fen_state.squares;
         state.white_playing = fen_state.white_playing;
@@ -72,17 +65,17 @@ impl State {
                 match piece_color {
                     PieceColor::Black => {
                         state.black_occupancy_bitboard =
-                            state.black_occupancy_bitboard.set(bit_index as u8)
+                            state.black_occupancy_bitboard.set(bit_index as u8);
                     }
                     PieceColor::White => {
                         state.white_occupancy_bitboard =
-                            state.white_occupancy_bitboard.set(bit_index as u8)
+                            state.white_occupancy_bitboard.set(bit_index as u8);
                     }
                 }
             }
         }
 
-        (Some(state), None)
+        Ok(state)
     }
 
     /// Returns the pieces per square
@@ -91,14 +84,15 @@ impl State {
     }
 
     /// Converts the state to fen notation
-    pub fn to_fen_notation(&self) -> String {
-        FenState::to_fen_notation(FenState {
+    pub fn get_fen_notation(&self) -> String {
+        FenState {
             squares: self.squares,
             white_playing: self.white_playing,
             allowed_castles: self.allowed_castles,
             en_passant_index: self.en_passant_index,
             half_move_clock: self.half_move_clock,
             full_move_number: self.full_move_number,
-        })
+        }
+        .to_fen_notation()
     }
 }
