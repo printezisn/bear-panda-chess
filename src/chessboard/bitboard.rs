@@ -10,35 +10,35 @@ pub struct Bitboard {
 }
 
 impl Bitboard {
-    pub fn new(board: u64) -> Self {
+    pub const fn new(board: u64) -> Self {
         Self { board }
     }
 
-    pub fn value(self) -> u64 {
+    pub const fn value(self) -> u64 {
         self.board
     }
 
     /// Sets the bit at the given index in the bitboard.
-    pub fn set(self, index: u8) -> Self {
+    pub const fn set(self, index: u8) -> Self {
         Self {
             board: self.board | (1 << index),
         }
     }
 
     /// Tests if the bit at the given index is 1 or not.
-    pub fn is_set(self, index: u8) -> bool {
+    pub const fn is_set(self, index: u8) -> bool {
         self.board & (1 << index) != 0
     }
 
     /// Unsets the bit at the given index in the bitboard.
-    pub fn unset(self, index: u8) -> Self {
+    pub const fn unset(self, index: u8) -> Self {
         Self {
             board: self.board & !(1 << index),
         }
     }
 
     /// Returns the index of the least significant set bit in the bitboard, or None if no bits are set.
-    pub fn least_significant_set_bit(self) -> Option<u32> {
+    pub const fn least_significant_set_bit(self) -> Option<u32> {
         if self.board == 0 {
             return None;
         }
@@ -47,7 +47,7 @@ impl Bitboard {
     }
 
     /// Unsets the least significant bit
-    pub fn unset_least_significant_set_bit(self) -> Self {
+    pub const fn unset_least_significant_set_bit(self) -> Self {
         if self.board == 0 {
             return self;
         }
@@ -58,13 +58,13 @@ impl Bitboard {
     }
 
     /// Returns the total number of active bits (set bits) in the bitboard.
-    pub fn total_active_bits(self) -> u32 {
+    pub const fn total_active_bits(self) -> u32 {
         self.board.count_ones()
     }
 
     /// Shifts all bitboard pieces to the left, while applying a mask
     /// so that pieces which are already in the first file, are dropped.
-    pub fn shift_left(self) -> Self {
+    pub const fn shift_left(self) -> Self {
         Self {
             board: (self.board & FILE_B_TO_H_MASK) >> 1,
         }
@@ -72,14 +72,14 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces diagonally left and up, while applying
     /// a mask so that pieces which are already in the first file, are dropped.
-    pub fn shift_left_up(self) -> Self {
+    pub const fn shift_left_up(self) -> Self {
         Self {
             board: (self.board & FILE_B_TO_H_MASK) << 7,
         }
     }
 
     /// Shifts all bitboard pieces up
-    pub fn shift_up(self) -> Self {
+    pub const fn shift_up(self) -> Self {
         Self {
             board: self.board << 8,
         }
@@ -87,7 +87,7 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces diagonally right and up, while applying
     /// a mask so that pieces which are already in the last file, are dropped.
-    pub fn shift_right_up(self) -> Self {
+    pub const fn shift_right_up(self) -> Self {
         Self {
             board: (self.board & FILE_A_TO_G_MASK) << 9,
         }
@@ -95,7 +95,7 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces to the right, while applying a mask
     /// so that pieces which are already in the last file, are dropped.
-    pub fn shift_right(self) -> Self {
+    pub const fn shift_right(self) -> Self {
         Self {
             board: (self.board & FILE_A_TO_G_MASK) << 1,
         }
@@ -103,14 +103,14 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces diagonally right and down, while applying a mask
     /// so that pieces which are already in the last file, are dropped.
-    pub fn shift_right_down(self) -> Self {
+    pub const fn shift_right_down(self) -> Self {
         Self {
             board: (self.board & FILE_A_TO_G_MASK) >> 7,
         }
     }
 
     /// Shifts all bitboard pieces down
-    pub fn shift_down(self) -> Self {
+    pub const fn shift_down(self) -> Self {
         Self {
             board: self.board >> 8,
         }
@@ -118,9 +118,36 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces diagonally left and down, while applying a mask
     /// so that pieces which are already in the first file, are dropped.
-    pub fn shift_left_down(self) -> Self {
+    pub const fn shift_left_down(self) -> Self {
         Self {
             board: (self.board & FILE_B_TO_H_MASK) >> 9,
+        }
+    }
+
+    /// Performs a bitwise OR between this bitboard and another
+    pub const fn or(self, other: Self) -> Self {
+        Self {
+            board: (self.board | other.value()),
+        }
+    }
+
+    /// Performs a bitwise AND between this bitboard and another
+    pub const fn and(self, other: Self) -> Self {
+        Self {
+            board: (self.board & other.value()),
+        }
+    }
+
+    /// Prints the bitboard in a chessboard orientation
+    pub fn print(self) {
+        for rank in (0..8).rev() {
+            for file in 0..8 {
+                let index = rank * 8 + file;
+
+                print!("{}  ", u32::from(self.is_set(index)));
+            }
+
+            println!();
         }
     }
 }
@@ -129,7 +156,7 @@ impl Bitboard {
 mod tests {
     use super::*;
 
-    const INITIAL_BOARD_ALL_PIECES_MASK: u64 = 0xFFFF00000000FFFF;
+    const INITIAL_BOARD_ALL_PIECES_MASK: u64 = 0xFFFF_0000_0000_FFFF;
 
     #[test]
     fn test_set() {
@@ -152,7 +179,7 @@ mod tests {
         let bitboard = Bitboard::new(0);
         let result = bitboard.set(3).is_set(3);
 
-        assert_eq!(result, true);
+        assert!(result);
     }
 
     #[test]
@@ -160,7 +187,7 @@ mod tests {
         let bitboard = Bitboard::new(0);
         let result = bitboard.set(3).is_set(4);
 
-        assert_eq!(result, false);
+        assert!(!result);
     }
 
     #[test]
@@ -200,7 +227,7 @@ mod tests {
         let bitboard = Bitboard::new(INITIAL_BOARD_ALL_PIECES_MASK);
         let result = bitboard.shift_left().value();
 
-        assert_eq!(result, 0x7F7F000000007F7F);
+        assert_eq!(result, 0x7F7F_0000_0000_7F7F);
     }
 
     #[test]
@@ -208,7 +235,7 @@ mod tests {
         let bitboard = Bitboard::new(INITIAL_BOARD_ALL_PIECES_MASK);
         let result = bitboard.shift_left_up().value();
 
-        assert_eq!(result, 0x7F000000007F7F00);
+        assert_eq!(result, 0x7F00_0000_007F_7F00);
     }
 
     #[test]
@@ -216,7 +243,7 @@ mod tests {
         let bitboard = Bitboard::new(INITIAL_BOARD_ALL_PIECES_MASK);
         let result = bitboard.shift_up().value();
 
-        assert_eq!(result, 0xFF00000000FFFF00);
+        assert_eq!(result, 0xFF00_0000_00FF_FF00);
     }
 
     #[test]
@@ -224,7 +251,7 @@ mod tests {
         let bitboard = Bitboard::new(INITIAL_BOARD_ALL_PIECES_MASK);
         let result = bitboard.shift_right_up().value();
 
-        assert_eq!(result, 0xFE00000000FEFE00);
+        assert_eq!(result, 0xFE00_0000_00FE_FE00);
     }
 
     #[test]
@@ -232,7 +259,7 @@ mod tests {
         let bitboard = Bitboard::new(INITIAL_BOARD_ALL_PIECES_MASK);
         let result = bitboard.shift_right().value();
 
-        assert_eq!(result, 0xFEFE00000000FEFE);
+        assert_eq!(result, 0xFEFE_0000_0000_FEFE);
     }
 
     #[test]
@@ -240,7 +267,7 @@ mod tests {
         let bitboard = Bitboard::new(INITIAL_BOARD_ALL_PIECES_MASK);
         let result = bitboard.shift_right_down().value();
 
-        assert_eq!(result, 0xFEFE00000000FE);
+        assert_eq!(result, 0x00FE_FE00_0000_00FE);
     }
 
     #[test]
@@ -248,7 +275,7 @@ mod tests {
         let bitboard = Bitboard::new(INITIAL_BOARD_ALL_PIECES_MASK);
         let result = bitboard.shift_down().value();
 
-        assert_eq!(result, 0xFFFF00000000FF);
+        assert_eq!(result, 0x00FF_FF00_0000_00FF);
     }
 
     #[test]
@@ -256,6 +283,24 @@ mod tests {
         let bitboard = Bitboard::new(INITIAL_BOARD_ALL_PIECES_MASK);
         let result = bitboard.shift_left_down().value();
 
-        assert_eq!(result, 0x7F7F000000007F);
+        assert_eq!(result, 0x007F_7F00_0000_007F);
+    }
+
+    #[test]
+    fn test_or() {
+        let bitboard_1 = Bitboard::new(1);
+        let bitboard_2 = Bitboard::new(2);
+        let result = bitboard_1.or(bitboard_2);
+
+        assert_eq!(result.value(), 3);
+    }
+
+    #[test]
+    fn test_and() {
+        let bitboard_1 = Bitboard::new(1);
+        let bitboard_2 = Bitboard::new(3);
+        let result = bitboard_1.and(bitboard_2);
+
+        assert_eq!(result.value(), 1);
     }
 }

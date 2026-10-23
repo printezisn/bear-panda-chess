@@ -95,4 +95,36 @@ impl State {
         }
         .to_fen_notation()
     }
+
+    pub fn print_bitboard(&self) {
+        for rank_index in (0..8).rev() {
+            for file_index in 0..8 {
+                let index = rank_index * 8 + file_index;
+
+                let piece = match self.squares[index] {
+                    Piece::BlackBishop => 'b',
+                    Piece::BlackKing => 'k',
+                    Piece::BlackKnight => 'n',
+                    Piece::BlackPawn => 'p',
+                    Piece::BlackQueen => 'q',
+                    Piece::BlackRook => 'r',
+                    Piece::WhiteBishop => 'B',
+                    Piece::WhiteKing => 'K',
+                    Piece::WhiteKnight => 'N',
+                    Piece::WhitePawn => 'P',
+                    Piece::WhiteQueen => 'Q',
+                    Piece::WhiteRook => 'R',
+                    Piece::Empty => 'E',
+                };
+
+                print!("{piece}  ");
+            }
+
+            println!();
+        }
+    }
+
+    pub fn demo(&self) {
+        self.print_bitboard();
+    }
 }
