@@ -9,12 +9,23 @@ use super::fen::FenState;
 use super::piece::Piece;
 use super::piece::PieceColor;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct Move {
     pub piece_in_origin: Piece,
     pub piece_in_destination: Piece,
     pub origin_index: u8,
     pub destination_index: u8,
+}
+
+impl Move {
+    pub fn new() -> Self {
+        Self {
+            piece_in_origin: Piece::Empty,
+            piece_in_destination: Piece::Empty,
+            origin_index: 0,
+            destination_index: 0,
+        }
+    }
 }
 
 /// Represents a state in the chessboard
@@ -139,20 +150,21 @@ impl State {
     }
 
     // Calculates the valid moves for the current state in the chessboard
-    pub fn calculate_moves(&self) -> Vec<Move> {
-        let mut all_moves = Vec::<Move>::new();
+    pub fn calculate_moves(&self, moves: &mut [Move; 256]) -> usize {
+        let mut total_moves: usize = 0;
 
         let (occupancy_bitboard, opposite_occupancy_dashboard) = if self.white_playing {
             (self.white_occupancy_bitboard, self.black_occupancy_bitboard)
         } else {
-            (self.black_occupancy_bitboard, self.black_occupancy_bitboard)
+            (self.black_occupancy_bitboard, self.white_occupancy_bitboard)
         };
 
         // Calculates leaper attacks for knights.
         // The mask makes sure that the knights don't end up in already occupied squares
         // of the same color.
         self.calculate_leaper_attacks(
-            &mut all_moves,
+            moves,
+            &mut total_moves,
             if self.white_playing {
                 Piece::WhiteKnight
             } else {
@@ -166,7 +178,8 @@ impl State {
         // The mask makes sure that the kings don't end up in already occupied squares
         // of the same color.
         self.calculate_leaper_attacks(
-            &mut all_moves,
+            moves,
+            &mut total_moves,
             if self.white_playing {
                 Piece::WhiteKing
             } else {
@@ -181,7 +194,8 @@ impl State {
         // of the same color. Also, it makes sure that the pawns attack only if there is
         // a piece of the opposite color in the destination square.
         self.calculate_leaper_attacks(
-            &mut all_moves,
+            moves,
+            &mut total_moves,
             if self.white_playing {
                 Piece::WhitePawn
             } else {
@@ -192,46 +206,35 @@ impl State {
             } else {
                 &BLACK_PAWN_ATTACKS
             },
-            occupancy_bitboard.not().and(opposite_occupancy_dashboard),
+            opposite_occupancy_dashboard,
         );
 
-        all_moves
+        total_moves
     }
 
     /// Calculates the moveset for leaper attacks
     fn calculate_leaper_attacks(
         &self,
-        all_moves: &mut Vec<Move>,
+        moves: &mut [Move; 256],
+        total_moves: &mut usize,
         piece: Piece,
         attack_bitboards: &[Bitboard; 64],
         mask: Bitboard,
     ) {
         let mut piece_bitboard = self.piece_bitboard[piece.index()];
 
-        loop {
-            let origin_index_option = piece_bitboard.least_significant_set_bit();
-            if origin_index_option.is_none() {
-                break;
-            }
-
-            let origin_index = origin_index_option.unwrap() as u8;
-
+        while let Some(origin_index) = piece_bitboard.least_significant_set_bit() {
             let mut attacks = attack_bitboards[origin_index as usize].and(mask);
 
-            loop {
-                let destination_index_option = attacks.least_significant_set_bit();
-                if destination_index_option.is_none() {
-                    break;
-                }
-
-                let destination_index = destination_index_option.unwrap() as u8;
-
-                all_moves.push(Move {
+            while let Some(destination_index) = attacks.least_significant_set_bit() {
+                moves[*total_moves] = Move {
                     piece_in_origin: piece,
                     piece_in_destination: self.squares[destination_index as usize],
-                    origin_index,
-                    destination_index,
-                });
+                    origin_index: origin_index as u8,
+                    destination_index: destination_index as u8,
+                };
+
+                *total_moves += 1;
 
                 attacks = attacks.unset_least_significant_set_bit();
             }
