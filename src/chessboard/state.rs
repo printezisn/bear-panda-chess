@@ -4,6 +4,14 @@ use super::fen::FenState;
 use super::piece::Piece;
 use super::piece::PieceColor;
 
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Move {
+    pub piece_in_origin: Piece,
+    pub previous_piece_in_destination: Piece,
+    pub origin_index: u8,
+    pub destination_index: u8,
+}
+
 /// Represents a state in the chessboard
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct State {
@@ -96,6 +104,7 @@ impl State {
         .to_fen_notation()
     }
 
+    /// Prints the chessboard to the terminal
     pub fn print_bitboard(&self) {
         for rank_index in (0..8).rev() {
             for file_index in 0..8 {
@@ -124,7 +133,8 @@ impl State {
         }
     }
 
-    pub fn demo(&self) {
-        self.print_bitboard();
+    // Calculates the valid moves for the current state in the chessboard
+    pub fn calculate_moves(&self) -> Vec<Move> {
+        Vec::<Move>::new()
     }
 }
