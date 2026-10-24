@@ -1,3 +1,8 @@
+use crate::chessboard::leaper_attacks::BLACK_PAWN_ATTACKS;
+use crate::chessboard::leaper_attacks::KING_ATTACKS;
+use crate::chessboard::leaper_attacks::KNIGHT_ATTACKS;
+use crate::chessboard::leaper_attacks::WHITE_PAWN_ATTACKS;
+
 use super::bitboard::Bitboard;
 use super::fen::FenNotationError;
 use super::fen::FenState;
@@ -7,7 +12,7 @@ use super::piece::PieceColor;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Move {
     pub piece_in_origin: Piece,
-    pub previous_piece_in_destination: Piece,
+    pub piece_in_destination: Piece,
     pub origin_index: u8,
     pub destination_index: u8,
 }
@@ -135,6 +140,103 @@ impl State {
 
     // Calculates the valid moves for the current state in the chessboard
     pub fn calculate_moves(&self) -> Vec<Move> {
-        Vec::<Move>::new()
+        let mut all_moves = Vec::<Move>::new();
+
+        let (occupancy_bitboard, opposite_occupancy_dashboard) = if self.white_playing {
+            (self.white_occupancy_bitboard, self.black_occupancy_bitboard)
+        } else {
+            (self.black_occupancy_bitboard, self.black_occupancy_bitboard)
+        };
+
+        // Calculates leaper attacks for knights.
+        // The mask makes sure that the knights don't end up in already occupied squares
+        // of the same color.
+        self.calculate_leaper_attacks(
+            &mut all_moves,
+            if self.white_playing {
+                Piece::WhiteKnight
+            } else {
+                Piece::BlackKnight
+            },
+            &KNIGHT_ATTACKS,
+            occupancy_bitboard.not(),
+        );
+
+        // Calculates leaper attacks for kings.
+        // The mask makes sure that the kings don't end up in already occupied squares
+        // of the same color.
+        self.calculate_leaper_attacks(
+            &mut all_moves,
+            if self.white_playing {
+                Piece::WhiteKing
+            } else {
+                Piece::BlackKing
+            },
+            &KING_ATTACKS,
+            occupancy_bitboard.not(),
+        );
+
+        // Calculates leaper attacks for pawns.
+        // The mask makes sure that the pawns don't end up in already occupied squares
+        // of the same color. Also, it makes sure that the pawns attack only if there is
+        // a piece of the opposite color in the destination square.
+        self.calculate_leaper_attacks(
+            &mut all_moves,
+            if self.white_playing {
+                Piece::WhitePawn
+            } else {
+                Piece::BlackPawn
+            },
+            if self.white_playing {
+                &WHITE_PAWN_ATTACKS
+            } else {
+                &BLACK_PAWN_ATTACKS
+            },
+            occupancy_bitboard.not().and(opposite_occupancy_dashboard),
+        );
+
+        all_moves
+    }
+
+    /// Calculates the moveset for leaper attacks
+    fn calculate_leaper_attacks(
+        &self,
+        all_moves: &mut Vec<Move>,
+        piece: Piece,
+        attack_bitboards: &[Bitboard; 64],
+        mask: Bitboard,
+    ) {
+        let mut piece_bitboard = self.piece_bitboard[piece.index()];
+
+        loop {
+            let origin_index_option = piece_bitboard.least_significant_set_bit();
+            if origin_index_option.is_none() {
+                break;
+            }
+
+            let origin_index = origin_index_option.unwrap() as u8;
+
+            let mut attacks = attack_bitboards[origin_index as usize].and(mask);
+
+            loop {
+                let destination_index_option = attacks.least_significant_set_bit();
+                if destination_index_option.is_none() {
+                    break;
+                }
+
+                let destination_index = destination_index_option.unwrap() as u8;
+
+                all_moves.push(Move {
+                    piece_in_origin: piece,
+                    piece_in_destination: self.squares[destination_index as usize],
+                    origin_index,
+                    destination_index,
+                });
+
+                attacks = attacks.unset_least_significant_set_bit();
+            }
+
+            piece_bitboard = piece_bitboard.unset_least_significant_set_bit();
+        }
     }
 }

@@ -138,6 +138,11 @@ impl Bitboard {
         }
     }
 
+    /// Performs a bitwise NOT
+    pub const fn not(self) -> Self {
+        Self { board: !self.board }
+    }
+
     /// Prints the bitboard in a chessboard orientation
     pub fn print(self) {
         for rank in (0..8).rev() {
@@ -302,5 +307,13 @@ mod tests {
         let result = bitboard_1.and(bitboard_2);
 
         assert_eq!(result.value(), 1);
+    }
+
+    #[test]
+    fn test_not() {
+        let bitboard = Bitboard::new(1);
+        let result = bitboard.not();
+
+        assert_eq!(result.value(), 18_446_744_073_709_551_614);
     }
 }
