@@ -1,13 +1,16 @@
-use crate::chessboard::leaper_attacks::BLACK_PAWN_ATTACKS;
-use crate::chessboard::leaper_attacks::KING_ATTACKS;
-use crate::chessboard::leaper_attacks::KNIGHT_ATTACKS;
-use crate::chessboard::leaper_attacks::WHITE_PAWN_ATTACKS;
+use super::leaper_attacks::BLACK_PAWN_ATTACKS;
+use super::leaper_attacks::KING_ATTACKS;
+use super::leaper_attacks::KNIGHT_ATTACKS;
+use super::leaper_attacks::WHITE_PAWN_ATTACKS;
+
+use super::sliding_attacks::rook::rook_attacks;
 
 use super::bitboard::Bitboard;
 use super::fen::FenNotationError;
 use super::fen::FenState;
 use super::piece::Piece;
 use super::piece::PieceColor;
+use super::piece::PieceType;
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct Move {
@@ -209,6 +212,20 @@ impl State {
             opposite_occupancy_dashboard,
         );
 
+        // Calculates sliding attacks for rooks.
+        // The mask makes sure that the rooks don't end up in already occupied squares
+        // of the same color.
+        self.calculate_sliding_attacks(
+            moves,
+            &mut total_moves,
+            if self.white_playing {
+                Piece::WhiteRook
+            } else {
+                Piece::BlackRook
+            },
+            occupancy_bitboard.not(),
+        );
+
         total_moves
     }
 
@@ -225,6 +242,42 @@ impl State {
 
         while let Some(origin_index) = piece_bitboard.least_significant_set_bit() {
             let mut attacks = attack_bitboards[origin_index as usize].and(mask);
+
+            while let Some(destination_index) = attacks.least_significant_set_bit() {
+                moves[*total_moves] = Move {
+                    piece_in_origin: piece,
+                    piece_in_destination: self.squares[destination_index as usize],
+                    origin_index: origin_index as u8,
+                    destination_index: destination_index as u8,
+                };
+
+                *total_moves += 1;
+
+                attacks = attacks.unset_least_significant_set_bit();
+            }
+
+            piece_bitboard = piece_bitboard.unset_least_significant_set_bit();
+        }
+    }
+
+    /// Calculates the moveset for sliding attacks
+    fn calculate_sliding_attacks(
+        &self,
+        moves: &mut [Move; 256],
+        total_moves: &mut usize,
+        piece: Piece,
+        mask: Bitboard,
+    ) {
+        let mut piece_bitboard = self.piece_bitboard[piece.index()];
+
+        while let Some(origin_index) = piece_bitboard.least_significant_set_bit() {
+            let mut attacks = match piece.piece_type() {
+                PieceType::Rook => {
+                    rook_attacks(origin_index as usize, self.full_occupancy_bitboard)
+                }
+                _ => Bitboard::new(0),
+            }
+            .and(mask);
 
             while let Some(destination_index) = attacks.least_significant_set_bit() {
                 moves[*total_moves] = Move {
