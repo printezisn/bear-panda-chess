@@ -3,6 +3,7 @@ use super::leaper_attacks::KING_ATTACKS;
 use super::leaper_attacks::KNIGHT_ATTACKS;
 use super::leaper_attacks::WHITE_PAWN_ATTACKS;
 
+use super::sliding_attacks::bishop::bishop_attacks;
 use super::sliding_attacks::rook::rook_attacks;
 
 use super::bitboard::Bitboard;
@@ -226,6 +227,20 @@ impl State {
             occupancy_bitboard.not(),
         );
 
+        // Calculates sliding attacks for bishops.
+        // The mask makes sure that the rooks don't end up in already occupied squares
+        // of the same color.
+        self.calculate_sliding_attacks(
+            moves,
+            &mut total_moves,
+            if self.white_playing {
+                Piece::WhiteBishop
+            } else {
+                Piece::BlackBishop
+            },
+            occupancy_bitboard.not(),
+        );
+
         total_moves
     }
 
@@ -274,6 +289,9 @@ impl State {
             let mut attacks = match piece.piece_type() {
                 PieceType::Rook => {
                     rook_attacks(origin_index as usize, self.full_occupancy_bitboard)
+                }
+                PieceType::Bishop => {
+                    bishop_attacks(origin_index as usize, self.full_occupancy_bitboard)
                 }
                 _ => Bitboard::new(0),
             }
