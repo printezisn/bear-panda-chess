@@ -4,6 +4,7 @@ use super::leaper_attacks::KNIGHT_ATTACKS;
 use super::leaper_attacks::WHITE_PAWN_ATTACKS;
 
 use super::sliding_attacks::bishop::bishop_attacks;
+use super::sliding_attacks::queen::queen_attacks;
 use super::sliding_attacks::rook::rook_attacks;
 
 use super::bitboard::Bitboard;
@@ -228,7 +229,7 @@ impl State {
         );
 
         // Calculates sliding attacks for bishops.
-        // The mask makes sure that the rooks don't end up in already occupied squares
+        // The mask makes sure that the bishops don't end up in already occupied squares
         // of the same color.
         self.calculate_sliding_attacks(
             moves,
@@ -237,6 +238,20 @@ impl State {
                 Piece::WhiteBishop
             } else {
                 Piece::BlackBishop
+            },
+            occupancy_bitboard.not(),
+        );
+
+        // Calculates sliding attacks for queens.
+        // The mask makes sure that the queens don't end up in already occupied squares
+        // of the same color.
+        self.calculate_sliding_attacks(
+            moves,
+            &mut total_moves,
+            if self.white_playing {
+                Piece::WhiteQueen
+            } else {
+                Piece::BlackQueen
             },
             occupancy_bitboard.not(),
         );
@@ -292,6 +307,9 @@ impl State {
                 }
                 PieceType::Bishop => {
                     bishop_attacks(origin_index as usize, self.full_occupancy_bitboard)
+                }
+                PieceType::Queen => {
+                    queen_attacks(origin_index as usize, self.full_occupancy_bitboard)
                 }
                 _ => Bitboard::new(0),
             }
