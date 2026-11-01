@@ -16,6 +16,13 @@ use super::piece::PieceType;
 use super::piece_move::Move;
 use super::piece_move::MoveType;
 
+const RANK_1_MASK: Bitboard = Bitboard::new(255 << 8);
+const RANK_6_MASK: Bitboard = Bitboard::new(255 << 48);
+const WHITE_KING_CASTLE_MASK: Bitboard = Bitboard::new(3 << 5);
+const WHITE_QUEEN_CASTLE_MASK: Bitboard = Bitboard::new(7 << 1);
+const BLACK_KING_CASTLE_MASK: Bitboard = Bitboard::new(3 << 61);
+const BLACK_QUEEN_CASTLE_MASK: Bitboard = Bitboard::new(7 << 57);
+
 /// Represents a state in the chessboard
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct State {
@@ -141,117 +148,269 @@ impl State {
     pub fn calculate_moves(&self, moves: &mut [Move; 256]) -> usize {
         let mut total_moves: usize = 0;
 
-        let (occupancy_bitboard, opposite_occupancy_dashboard) = if self.white_playing {
+        // Calculates leaper attacks for knights
+        self.calculate_leaper_attacks(moves, &mut total_moves, PieceType::Knight);
+
+        // Calculates leaper attacks for kings
+        self.calculate_leaper_attacks(moves, &mut total_moves, PieceType::King);
+
+        // Calculates leaper attacks for pawns
+        self.calculate_leaper_attacks_for_pawns(moves, &mut total_moves);
+
+        // Calculates sliding attacks for rooks
+        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Rook);
+
+        // Calculates sliding attacks for bishops
+        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Bishop);
+
+        // Calculates sliding attacks for queens
+        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Queen);
+
+        // Calculates the available single push moves for pawns
+        self.calculate_pawn_single_moves(moves, &mut total_moves);
+
+        // Calculates the available double push moves for pawns
+        self.calculate_pawn_double_moves(moves, &mut total_moves);
+
+        // Calculates the en passant moves
+        self.calculate_en_passant_moves(moves, &mut total_moves);
+
+        // Calculates the available castling moves
+        self.calculate_castling_moves(moves, &mut total_moves);
+
+        total_moves
+    }
+
+    /// Calculates the available castling moves
+    fn calculate_castling_moves(&self, moves: &mut [Move; 256], total_moves: &mut usize) {
+        if self.white_playing {
+            if self.allowed_castles & 1 != 0
+                && self
+                    .full_occupancy_bitboard
+                    .and(WHITE_KING_CASTLE_MASK)
+                    .value()
+                    == 0
+            {
+                moves[*total_moves] = Move::new(4, 6, MoveType::KingSideCastle);
+                *total_moves += 1;
+            }
+            if self.allowed_castles & 2 != 0
+                && self
+                    .full_occupancy_bitboard
+                    .and(WHITE_QUEEN_CASTLE_MASK)
+                    .value()
+                    == 0
+            {
+                moves[*total_moves] = Move::new(4, 1, MoveType::QueenSideCastle);
+                *total_moves += 1;
+            }
+        } else {
+            if self.allowed_castles & 4 != 0
+                && self
+                    .full_occupancy_bitboard
+                    .and(BLACK_KING_CASTLE_MASK)
+                    .value()
+                    == 0
+            {
+                moves[*total_moves] = Move::new(60, 62, MoveType::KingSideCastle);
+                *total_moves += 1;
+            }
+            if self.allowed_castles & 8 != 0
+                && self
+                    .full_occupancy_bitboard
+                    .and(BLACK_QUEEN_CASTLE_MASK)
+                    .value()
+                    == 0
+            {
+                moves[*total_moves] = Move::new(60, 57, MoveType::QueenSideCastle);
+                *total_moves += 1;
+            }
+        }
+    }
+
+    /// Calculates the en passant moves
+    fn calculate_en_passant_moves(&self, moves: &mut [Move; 256], total_moves: &mut usize) {
+        if self.en_passant_index == 0 {
+            return;
+        }
+
+        let file = self.en_passant_index & 7;
+
+        if self.white_playing {
+            let piece_bitboard = self.piece_bitboard[Piece::WhitePawn.index()];
+
+            if file > 0 && piece_bitboard.is_set(self.en_passant_index - 9) {
+                moves[*total_moves] = Move::new(
+                    u16::from(self.en_passant_index - 9),
+                    u16::from(self.en_passant_index),
+                    MoveType::EnPassantCapture,
+                );
+
+                *total_moves += 1;
+            }
+
+            if file < 7 && piece_bitboard.is_set(self.en_passant_index - 7) {
+                moves[*total_moves] = Move::new(
+                    u16::from(self.en_passant_index - 7),
+                    u16::from(self.en_passant_index),
+                    MoveType::EnPassantCapture,
+                );
+
+                *total_moves += 1;
+            }
+        } else {
+            let piece_bitboard = self.piece_bitboard[Piece::BlackPawn.index()];
+
+            if file > 0 && piece_bitboard.is_set(self.en_passant_index + 9) {
+                moves[*total_moves] = Move::new(
+                    u16::from(self.en_passant_index + 9),
+                    u16::from(self.en_passant_index),
+                    MoveType::EnPassantCapture,
+                );
+
+                *total_moves += 1;
+            }
+
+            if file < 7 && piece_bitboard.is_set(self.en_passant_index + 7) {
+                moves[*total_moves] = Move::new(
+                    u16::from(self.en_passant_index + 7),
+                    u16::from(self.en_passant_index),
+                    MoveType::EnPassantCapture,
+                );
+
+                *total_moves += 1;
+            }
+        }
+    }
+
+    /// Calculates the available single push moves for pawns
+    fn calculate_pawn_single_moves(&self, moves: &mut [Move; 256], total_moves: &mut usize) {
+        let mut moves_bitboard = if self.white_playing {
+            self.piece_bitboard[Piece::WhitePawn.index()]
+                .shift_up()
+                .and(self.full_occupancy_bitboard.not())
+        } else {
+            self.piece_bitboard[Piece::BlackPawn.index()]
+                .shift_down()
+                .and(self.full_occupancy_bitboard.not())
+        };
+
+        while let Some(destination_index) = moves_bitboard.least_significant_set_bit() {
+            if destination_index >= 56 || destination_index <= 7 {
+                moves[*total_moves] = Move::new(
+                    if self.white_playing {
+                        destination_index as u16 - 8
+                    } else {
+                        destination_index as u16 + 8
+                    },
+                    destination_index as u16,
+                    MoveType::PromotionToKnight,
+                );
+
+                moves[*total_moves + 1] = Move::new(
+                    if self.white_playing {
+                        destination_index as u16 - 8
+                    } else {
+                        destination_index as u16 + 8
+                    },
+                    destination_index as u16,
+                    MoveType::PromotionToBishop,
+                );
+
+                moves[*total_moves + 2] = Move::new(
+                    if self.white_playing {
+                        destination_index as u16 - 8
+                    } else {
+                        destination_index as u16 + 8
+                    },
+                    destination_index as u16,
+                    MoveType::PromotionToRook,
+                );
+
+                moves[*total_moves + 3] = Move::new(
+                    if self.white_playing {
+                        destination_index as u16 - 8
+                    } else {
+                        destination_index as u16 + 8
+                    },
+                    destination_index as u16,
+                    MoveType::PromotionToQueen,
+                );
+
+                *total_moves += 4;
+            } else {
+                moves[*total_moves] = Move::new(
+                    if self.white_playing {
+                        destination_index as u16 - 8
+                    } else {
+                        destination_index as u16 + 8
+                    },
+                    destination_index as u16,
+                    MoveType::QuietMove,
+                );
+
+                *total_moves += 1;
+            }
+
+            moves_bitboard = moves_bitboard.unset_least_significant_set_bit();
+        }
+    }
+
+    /// Calculates the available double push moves for pawns
+    fn calculate_pawn_double_moves(&self, moves: &mut [Move; 256], total_moves: &mut usize) {
+        let mut moves_bitboard = if self.white_playing {
+            self.piece_bitboard[Piece::WhitePawn.index()]
+                .and(RANK_1_MASK)
+                .shift_up()
+                .and(self.full_occupancy_bitboard.not())
+                .shift_up()
+                .and(self.full_occupancy_bitboard.not())
+        } else {
+            self.piece_bitboard[Piece::BlackPawn.index()]
+                .and(RANK_6_MASK)
+                .shift_down()
+                .and(self.full_occupancy_bitboard.not())
+                .shift_down()
+                .and(self.full_occupancy_bitboard.not())
+        };
+
+        while let Some(destination_index) = moves_bitboard.least_significant_set_bit() {
+            moves[*total_moves] = Move::new(
+                if self.white_playing {
+                    destination_index as u16 - 16
+                } else {
+                    destination_index as u16 + 16
+                },
+                destination_index as u16,
+                MoveType::DoublePawnPush,
+            );
+
+            *total_moves += 1;
+
+            moves_bitboard = moves_bitboard.unset_least_significant_set_bit();
+        }
+    }
+
+    /// Calculates the moveset for leaper attacks (knights & kings)
+    fn calculate_leaper_attacks(
+        &self,
+        moves: &mut [Move; 256],
+        total_moves: &mut usize,
+        piece_type: PieceType,
+    ) {
+        let piece = Piece::from_piece_type(piece_type, self.white_playing);
+        let mut piece_bitboard = self.piece_bitboard[piece.index()];
+        let (occupancy_bitboard, opposite_occupancy_bitboard) = if self.white_playing {
             (self.white_occupancy_bitboard, self.black_occupancy_bitboard)
         } else {
             (self.black_occupancy_bitboard, self.white_occupancy_bitboard)
         };
 
-        // Calculates leaper attacks for knights.
-        // The mask makes sure that the knights don't end up in already occupied squares
-        // of the same color.
-        self.calculate_leaper_attacks(
-            moves,
-            &mut total_moves,
-            if self.white_playing {
-                Piece::WhiteKnight
-            } else {
-                Piece::BlackKnight
-            },
-            &KNIGHT_ATTACKS,
-            occupancy_bitboard.not(),
-        );
-
-        // Calculates leaper attacks for kings.
-        // The mask makes sure that the kings don't end up in already occupied squares
-        // of the same color.
-        self.calculate_leaper_attacks(
-            moves,
-            &mut total_moves,
-            if self.white_playing {
-                Piece::WhiteKing
-            } else {
-                Piece::BlackKing
-            },
-            &KING_ATTACKS,
-            occupancy_bitboard.not(),
-        );
-
-        // Calculates leaper attacks for pawns.
-        // The mask makes sure that the pawns don't end up in already occupied squares
-        // of the same color. Also, it makes sure that the pawns attack only if there is
-        // a piece of the opposite color in the destination square.
-        self.calculate_leaper_attacks(
-            moves,
-            &mut total_moves,
-            if self.white_playing {
-                Piece::WhitePawn
-            } else {
-                Piece::BlackPawn
-            },
-            if self.white_playing {
-                &WHITE_PAWN_ATTACKS
-            } else {
-                &BLACK_PAWN_ATTACKS
-            },
-            opposite_occupancy_dashboard,
-        );
-
-        // Calculates sliding attacks for rooks.
-        // The mask makes sure that the rooks don't end up in already occupied squares
-        // of the same color.
-        self.calculate_sliding_attacks(
-            moves,
-            &mut total_moves,
-            if self.white_playing {
-                Piece::WhiteRook
-            } else {
-                Piece::BlackRook
-            },
-            occupancy_bitboard.not(),
-        );
-
-        // Calculates sliding attacks for bishops.
-        // The mask makes sure that the bishops don't end up in already occupied squares
-        // of the same color.
-        self.calculate_sliding_attacks(
-            moves,
-            &mut total_moves,
-            if self.white_playing {
-                Piece::WhiteBishop
-            } else {
-                Piece::BlackBishop
-            },
-            occupancy_bitboard.not(),
-        );
-
-        // Calculates sliding attacks for queens.
-        // The mask makes sure that the queens don't end up in already occupied squares
-        // of the same color.
-        self.calculate_sliding_attacks(
-            moves,
-            &mut total_moves,
-            if self.white_playing {
-                Piece::WhiteQueen
-            } else {
-                Piece::BlackQueen
-            },
-            occupancy_bitboard.not(),
-        );
-
-        total_moves
-    }
-
-    /// Calculates the moveset for leaper attacks
-    fn calculate_leaper_attacks(
-        &self,
-        moves: &mut [Move; 256],
-        total_moves: &mut usize,
-        piece: Piece,
-        attack_bitboards: &[Bitboard; 64],
-        mask: Bitboard,
-    ) {
-        let mut piece_bitboard = self.piece_bitboard[piece.index()];
+        let attack_bitboards = match piece_type {
+            PieceType::Knight => &KNIGHT_ATTACKS,
+            _ => &KING_ATTACKS,
+        };
+        let mask = occupancy_bitboard.not();
 
         while let Some(origin_index) = piece_bitboard.least_significant_set_bit() {
             let mut attacks = attack_bitboards[origin_index as usize].and(mask);
@@ -260,10 +419,78 @@ impl State {
                 moves[*total_moves] = Move::new(
                     origin_index as u16,
                     destination_index as u16,
-                    MoveType::QuietMove,
+                    if opposite_occupancy_bitboard.is_set(destination_index as u8) {
+                        MoveType::Capture
+                    } else {
+                        MoveType::QuietMove
+                    },
                 );
 
                 *total_moves += 1;
+
+                attacks = attacks.unset_least_significant_set_bit();
+            }
+
+            piece_bitboard = piece_bitboard.unset_least_significant_set_bit();
+        }
+    }
+
+    /// Calculates the moveset for leaper attacks for pawns
+    fn calculate_leaper_attacks_for_pawns(&self, moves: &mut [Move; 256], total_moves: &mut usize) {
+        let piece = Piece::from_piece_type(PieceType::Pawn, self.white_playing);
+        let mut piece_bitboard = self.piece_bitboard[piece.index()];
+        let opposite_occupancy_bitboard = if self.white_playing {
+            self.black_occupancy_bitboard
+        } else {
+            self.white_occupancy_bitboard
+        };
+
+        let attack_bitboards = if self.white_playing {
+            &WHITE_PAWN_ATTACKS
+        } else {
+            &BLACK_PAWN_ATTACKS
+        };
+
+        while let Some(origin_index) = piece_bitboard.least_significant_set_bit() {
+            let mut attacks =
+                attack_bitboards[origin_index as usize].and(opposite_occupancy_bitboard);
+
+            while let Some(destination_index) = attacks.least_significant_set_bit() {
+                if destination_index >= 56 || destination_index <= 7 {
+                    moves[*total_moves] = Move::new(
+                        origin_index as u16,
+                        destination_index as u16,
+                        MoveType::CaptureAndPromotionToKnight,
+                    );
+
+                    moves[*total_moves + 1] = Move::new(
+                        origin_index as u16,
+                        destination_index as u16,
+                        MoveType::CaptureAndPromotionToBishop,
+                    );
+
+                    moves[*total_moves + 2] = Move::new(
+                        origin_index as u16,
+                        destination_index as u16,
+                        MoveType::CaptureAndPromotionToRook,
+                    );
+
+                    moves[*total_moves + 3] = Move::new(
+                        origin_index as u16,
+                        destination_index as u16,
+                        MoveType::CaptureAndPromotionToQueen,
+                    );
+
+                    *total_moves += 4;
+                } else {
+                    moves[*total_moves] = Move::new(
+                        origin_index as u16,
+                        destination_index as u16,
+                        MoveType::Capture,
+                    );
+
+                    *total_moves += 1;
+                }
 
                 attacks = attacks.unset_least_significant_set_bit();
             }
@@ -277,23 +504,28 @@ impl State {
         &self,
         moves: &mut [Move; 256],
         total_moves: &mut usize,
-        piece: Piece,
-        mask: Bitboard,
+        piece_type: PieceType,
     ) {
+        let piece = Piece::from_piece_type(piece_type, self.white_playing);
         let mut piece_bitboard = self.piece_bitboard[piece.index()];
 
+        let (occupancy_bitboard, opposite_occupancy_bitboard) = if self.white_playing {
+            (self.white_occupancy_bitboard, self.black_occupancy_bitboard)
+        } else {
+            (self.black_occupancy_bitboard, self.white_occupancy_bitboard)
+        };
+
+        let mask = occupancy_bitboard.not();
+
         while let Some(origin_index) = piece_bitboard.least_significant_set_bit() {
-            let mut attacks = match piece.piece_type() {
+            let mut attacks = match piece_type {
                 PieceType::Rook => {
                     rook_attacks(origin_index as usize, self.full_occupancy_bitboard)
                 }
                 PieceType::Bishop => {
                     bishop_attacks(origin_index as usize, self.full_occupancy_bitboard)
                 }
-                PieceType::Queen => {
-                    queen_attacks(origin_index as usize, self.full_occupancy_bitboard)
-                }
-                _ => Bitboard::new(0),
+                _ => queen_attacks(origin_index as usize, self.full_occupancy_bitboard),
             }
             .and(mask);
 
@@ -301,7 +533,11 @@ impl State {
                 moves[*total_moves] = Move::new(
                     origin_index as u16,
                     destination_index as u16,
-                    MoveType::QuietMove,
+                    if opposite_occupancy_bitboard.is_set(destination_index as u8) {
+                        MoveType::Capture
+                    } else {
+                        MoveType::QuietMove
+                    },
                 );
 
                 *total_moves += 1;
@@ -311,5 +547,367 @@ impl State {
 
             piece_bitboard = piece_bitboard.unset_least_significant_set_bit();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rook_available_moves() {
+        let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::WhiteRook {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 19);
+        assert_eq!(total_tracked_captures, 2);
+    }
+
+    #[test]
+    fn test_king_available_moves() {
+        let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::WhiteKing
+                && player_move.move_type() == MoveType::QuietMove
+            {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 5);
+        assert_eq!(total_tracked_captures, 0);
+    }
+
+    #[test]
+    fn test_queen_available_moves() {
+        let state = State::from_fen_notation("q3k2r/8/8/8/8/8/8/R3K2R b KQq - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::BlackQueen {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 17);
+        assert_eq!(total_tracked_captures, 2);
+    }
+
+    #[test]
+    fn test_bishop_available_moves() {
+        let state = State::from_fen_notation(
+            "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 1",
+        )
+        .unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_rook_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::WhiteBishop {
+                total_rook_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_rook_moves, 5);
+        assert_eq!(total_tracked_captures, 0);
+    }
+
+    #[test]
+    fn test_white_promotion_available_moves() {
+        let state = State::from_fen_notation("1k6/P6k/8/8/8/8/8/K7 w - - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_promotions = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::WhitePawn {
+                total_tracked_moves += 1;
+                if player_move.is_promotion() {
+                    total_tracked_promotions += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 8);
+        assert_eq!(total_tracked_promotions, 8);
+    }
+
+    #[test]
+    fn test_black_promotion_available_moves() {
+        let state = State::from_fen_notation("k7/8/8/8/8/8/p7/1N5K b - - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_promotions = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::BlackPawn {
+                total_tracked_moves += 1;
+                if player_move.is_promotion() {
+                    total_tracked_promotions += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 8);
+        assert_eq!(total_tracked_promotions, 8);
+    }
+
+    #[test]
+    fn test_white_pawn_single_push_available_moves() {
+        let state = State::from_fen_notation(
+            "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 1",
+        )
+        .unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::WhitePawn
+                && player_move.move_type() == MoveType::QuietMove
+            {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 7);
+        assert_eq!(total_tracked_captures, 0);
+    }
+
+    #[test]
+    fn test_black_pawn_single_push_available_moves() {
+        let state = State::from_fen_notation(
+            "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+        )
+        .unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::BlackPawn
+                && player_move.move_type() == MoveType::QuietMove
+            {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 7);
+        assert_eq!(total_tracked_captures, 0);
+    }
+
+    #[test]
+    fn test_white_pawn_double_push_available_moves() {
+        let state = State::from_fen_notation(
+            "rnbqkbnr/pp2pppp/8/3p4/3P4/2p5/PPP1PPPP/RNBQKBNR w KQkq - 0 1",
+        )
+        .unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::WhitePawn
+                && player_move.move_type() == MoveType::DoublePawnPush
+            {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 6);
+        assert_eq!(total_tracked_captures, 0);
+    }
+
+    #[test]
+    fn test_black_pawn_double_push_available_moves() {
+        let state = State::from_fen_notation(
+            "rnbqkbnr/ppp1pppp/2P5/3p4/3P4/8/PP2PPPP/RNBQKBNR b KQkq - 0 1",
+        )
+        .unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::BlackPawn
+                && player_move.move_type() == MoveType::DoublePawnPush
+            {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 6);
+        assert_eq!(total_tracked_captures, 0);
+    }
+
+    #[test]
+    fn test_white_pawn_en_passant_available_moves() {
+        let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::WhitePawn
+                && player_move.move_type() == MoveType::EnPassantCapture
+            {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 1);
+        assert_eq!(total_tracked_captures, 1);
+    }
+
+    #[test]
+    fn test_black_pawn_en_passant_available_moves() {
+        let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 b - e4 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+        let mut total_tracked_captures = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            if state.squares[player_move.origin_square() as usize] == Piece::BlackPawn
+                && player_move.move_type() == MoveType::EnPassantCapture
+            {
+                total_tracked_moves += 1;
+                if player_move.is_capture() {
+                    total_tracked_captures += 1;
+                }
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 1);
+        assert_eq!(total_tracked_captures, 1);
+    }
+
+    #[test]
+    fn test_white_castling_available_moves() {
+        let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            match player_move.move_type() {
+                MoveType::KingSideCastle | MoveType::QueenSideCastle => {
+                    total_tracked_moves += 1;
+                }
+                _ => {}
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 2);
+    }
+
+    #[test]
+    fn test_black_castling_available_moves() {
+        let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            match player_move.move_type() {
+                MoveType::KingSideCastle | MoveType::QueenSideCastle => {
+                    total_tracked_moves += 1;
+                }
+                _ => {}
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 2);
+    }
+
+    #[test]
+    fn test_initial_position_total_moves() {
+        let state =
+            State::from_fen_notation("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+                .unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+
+        assert_eq!(total_moves, 20);
+    }
+
+    #[test]
+    fn test_position_with_castling_total_moves() {
+        let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+
+        assert_eq!(total_moves, 26);
+    }
+
+    #[test]
+    fn test_position_with_promotions_total_moves() {
+        let state = State::from_fen_notation("8/P6k/8/8/8/8/8/K7 w - - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+
+        assert_eq!(total_moves, 7);
+    }
+
+    #[test]
+    fn test_position_with_en_passant_total_moves() {
+        let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+
+        assert_eq!(total_moves, 7);
     }
 }

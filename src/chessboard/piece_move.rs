@@ -113,6 +113,16 @@ impl Move {
             _ => PieceType::Queen,
         }
     }
+
+    /// Prints the move
+    pub fn print(self) {
+        println!(
+            "origin = {}, destination = {}, move type = {:?}",
+            self.origin_square(),
+            self.destination_square(),
+            self.move_type()
+        );
+    }
 }
 
 #[cfg(test)]

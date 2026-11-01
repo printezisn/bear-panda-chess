@@ -32,7 +32,7 @@ fn main() -> ExitCode {
             let total_moves = state.calculate_moves(&mut moves);
 
             for player_move in moves.iter().take(total_moves) {
-                println!("{player_move:?}");
+                player_move.print();
             }
 
             ExitCode::from(0)

@@ -80,4 +80,27 @@ impl Piece {
             _ => PieceType::Pawn,
         }
     }
+
+    /// Returns a piece based on a type and the current player
+    pub fn from_piece_type(piece_type: PieceType, white_playing: bool) -> Self {
+        if white_playing {
+            match piece_type {
+                PieceType::Pawn => Piece::WhitePawn,
+                PieceType::Knight => Piece::WhiteKnight,
+                PieceType::Bishop => Piece::WhiteBishop,
+                PieceType::Rook => Piece::WhiteRook,
+                PieceType::Queen => Piece::WhiteQueen,
+                PieceType::King => Piece::WhiteKing,
+            }
+        } else {
+            match piece_type {
+                PieceType::Pawn => Piece::BlackPawn,
+                PieceType::Knight => Piece::BlackKnight,
+                PieceType::Bishop => Piece::BlackBishop,
+                PieceType::Rook => Piece::BlackRook,
+                PieceType::Queen => Piece::BlackQueen,
+                PieceType::King => Piece::BlackKing,
+            }
+        }
+    }
 }
