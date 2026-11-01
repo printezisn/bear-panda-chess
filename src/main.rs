@@ -5,7 +5,8 @@
 
 mod chessboard;
 
-use chessboard::state::Move;
+use chessboard::piece_move::Move;
+use chessboard::piece_move::MoveType;
 use chessboard::state::State;
 use std::process::ExitCode;
 
@@ -27,7 +28,7 @@ fn main() -> ExitCode {
             state.print_bitboard();
             println!();
 
-            let mut moves = [Move::new(); 256];
+            let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
             let total_moves = state.calculate_moves(&mut moves);
 
             for player_move in moves.iter().take(total_moves) {

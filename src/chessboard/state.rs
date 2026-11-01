@@ -13,25 +13,8 @@ use super::fen::FenState;
 use super::piece::Piece;
 use super::piece::PieceColor;
 use super::piece::PieceType;
-
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub struct Move {
-    pub piece_in_origin: Piece,
-    pub piece_in_destination: Piece,
-    pub origin_index: u8,
-    pub destination_index: u8,
-}
-
-impl Move {
-    pub fn new() -> Self {
-        Self {
-            piece_in_origin: Piece::Empty,
-            piece_in_destination: Piece::Empty,
-            origin_index: 0,
-            destination_index: 0,
-        }
-    }
-}
+use super::piece_move::Move;
+use super::piece_move::MoveType;
 
 /// Represents a state in the chessboard
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -274,12 +257,11 @@ impl State {
             let mut attacks = attack_bitboards[origin_index as usize].and(mask);
 
             while let Some(destination_index) = attacks.least_significant_set_bit() {
-                moves[*total_moves] = Move {
-                    piece_in_origin: piece,
-                    piece_in_destination: self.squares[destination_index as usize],
-                    origin_index: origin_index as u8,
-                    destination_index: destination_index as u8,
-                };
+                moves[*total_moves] = Move::new(
+                    origin_index as u16,
+                    destination_index as u16,
+                    MoveType::QuietMove,
+                );
 
                 *total_moves += 1;
 
@@ -316,12 +298,11 @@ impl State {
             .and(mask);
 
             while let Some(destination_index) = attacks.least_significant_set_bit() {
-                moves[*total_moves] = Move {
-                    piece_in_origin: piece,
-                    piece_in_destination: self.squares[destination_index as usize],
-                    origin_index: origin_index as u8,
-                    destination_index: destination_index as u8,
-                };
+                moves[*total_moves] = Move::new(
+                    origin_index as u16,
+                    destination_index as u16,
+                    MoveType::QuietMove,
+                );
 
                 *total_moves += 1;
 

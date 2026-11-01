@@ -1,4 +1,5 @@
 /// Represents the type of piece
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum PieceType {
     Rook,
@@ -10,6 +11,7 @@ pub enum PieceType {
 }
 
 /// Represents the piece color
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum PieceColor {
     White,
@@ -17,8 +19,8 @@ pub enum PieceColor {
 }
 
 /// Represents a piece. Combines piece type with color.
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
 pub enum Piece {
     WhiteRook,
     WhiteKnight,
@@ -50,8 +52,7 @@ impl Piece {
             Self::BlackBishop => 8,
             Self::BlackQueen => 9,
             Self::BlackKing => 10,
-            Self::BlackPawn => 11,
-            Self::Empty => panic!("Invalid piece has no index."),
+            _ => 11,
         }
     }
 
@@ -64,13 +65,7 @@ impl Piece {
             | Self::WhiteQueen
             | Self::WhiteKing
             | Self::WhitePawn => PieceColor::White,
-            Self::BlackRook
-            | Self::BlackKnight
-            | Self::BlackBishop
-            | Self::BlackQueen
-            | Self::BlackKing
-            | Self::BlackPawn => PieceColor::Black,
-            Self::Empty => panic!("Invalid piece has no color."),
+            _ => PieceColor::Black,
         }
     }
 
@@ -82,8 +77,7 @@ impl Piece {
             Self::WhiteBishop | Self::BlackBishop => PieceType::Bishop,
             Self::WhiteQueen | Self::BlackQueen => PieceType::Queen,
             Self::WhiteKing | Self::BlackKing => PieceType::King,
-            Self::WhitePawn | Self::BlackPawn => PieceType::Pawn,
-            Self::Empty => panic!("Invalid piece has no type."),
+            _ => PieceType::Pawn,
         }
     }
 }
