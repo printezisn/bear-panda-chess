@@ -16,12 +16,21 @@ use super::piece::PieceType;
 use super::piece_move::Move;
 use super::piece_move::MoveType;
 
+// Masks for the pawns in their first ranks (for white and black)
 const RANK_1_MASK: Bitboard = Bitboard::new(255 << 8);
 const RANK_6_MASK: Bitboard = Bitboard::new(255 << 48);
-const WHITE_KING_CASTLE_MASK: Bitboard = Bitboard::new(3 << 5);
-const WHITE_QUEEN_CASTLE_MASK: Bitboard = Bitboard::new(7 << 1);
-const BLACK_KING_CASTLE_MASK: Bitboard = Bitboard::new(3 << 61);
-const BLACK_QUEEN_CASTLE_MASK: Bitboard = Bitboard::new(7 << 57);
+
+// Masks for the squares between a king and a rook, for castling
+const WHITE_KING_CASTLE_SPACE_MASK: Bitboard = Bitboard::new(3 << 5);
+const WHITE_QUEEN_CASTLE_SPACE_MASK: Bitboard = Bitboard::new(7 << 1);
+const BLACK_KING_CASTLE_SPACE_MASK: Bitboard = Bitboard::new(3 << 61);
+const BLACK_QUEEN_CASTLE_SPACE_MASK: Bitboard = Bitboard::new(7 << 57);
+
+// Masks for the squares which must not be attacked in order to perform a castling
+const WHITE_KING_CASTLE_ATTACK_MASK: Bitboard = Bitboard::new(7 << 4);
+const WHITE_QUEEN_CASTLE_ATTACK_MASK: Bitboard = Bitboard::new(7 << 2);
+const BLACK_KING_CASTLE_ATTACK_MASK: Bitboard = Bitboard::new(7 << 60);
+const BLACK_QUEEN_CASTLE_ATTACK_MASK: Bitboard = Bitboard::new(7 << 58);
 
 /// Represents a state in the chessboard
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -144,6 +153,83 @@ impl State {
         }
     }
 
+    /// Calculates if any of the passed squares are being attacked
+    fn are_squares_attacked(&self, white_playing: bool, squares: Bitboard) -> bool {
+        let mut squares = squares;
+
+        let knights_index = Piece::from_piece_type(PieceType::Knight, white_playing).index();
+        let kings_index = Piece::from_piece_type(PieceType::King, white_playing).index();
+        let bishops_index = Piece::from_piece_type(PieceType::Bishop, white_playing).index();
+        let queens_index = Piece::from_piece_type(PieceType::Queen, white_playing).index();
+        let rooks_index = Piece::from_piece_type(PieceType::Rook, white_playing).index();
+        let pawns_index = if white_playing {
+            Piece::WhitePawn
+        } else {
+            Piece::BlackPawn
+        }
+        .index();
+
+        let bishops_mask = self.piece_bitboard[bishops_index].or(self.piece_bitboard[queens_index]);
+        let rooks_mask = self.piece_bitboard[rooks_index].or(self.piece_bitboard[queens_index]);
+
+        let pawn_attacks = if white_playing {
+            &BLACK_PAWN_ATTACKS
+        } else {
+            &WHITE_PAWN_ATTACKS
+        };
+
+        while let Some(index) = squares.least_significant_set_bit() {
+            // Check if any pawn is attacking
+            if pawn_attacks[index as usize]
+                .and(self.piece_bitboard[pawns_index])
+                .value()
+                != 0
+            {
+                return true;
+            }
+
+            // Check if any knight is attacking
+            if KNIGHT_ATTACKS[index as usize]
+                .and(self.piece_bitboard[knights_index])
+                .value()
+                != 0
+            {
+                return true;
+            }
+
+            // Check if any king is attacking
+            if KING_ATTACKS[index as usize]
+                .and(self.piece_bitboard[kings_index])
+                .value()
+                != 0
+            {
+                return true;
+            }
+
+            // Check if any bishop or queen is attacking
+            if bishop_attacks(index as usize, self.full_occupancy_bitboard)
+                .and(bishops_mask)
+                .value()
+                != 0
+            {
+                return true;
+            }
+
+            // Check if any rook or queen is attacking
+            if rook_attacks(index as usize, self.full_occupancy_bitboard)
+                .and(rooks_mask)
+                .value()
+                != 0
+            {
+                return true;
+            }
+
+            squares = squares.unset_least_significant_set_bit();
+        }
+
+        false
+    }
+
     // Calculates the valid moves for the current state in the chessboard
     pub fn calculate_moves(&self, moves: &mut [Move; 256]) -> usize {
         let mut total_moves: usize = 0;
@@ -187,9 +273,10 @@ impl State {
             if self.allowed_castles & 1 != 0
                 && self
                     .full_occupancy_bitboard
-                    .and(WHITE_KING_CASTLE_MASK)
+                    .and(WHITE_KING_CASTLE_SPACE_MASK)
                     .value()
                     == 0
+                && !self.are_squares_attacked(!self.white_playing, WHITE_KING_CASTLE_ATTACK_MASK)
             {
                 moves[*total_moves] = Move::new(4, 6, MoveType::KingSideCastle);
                 *total_moves += 1;
@@ -197,20 +284,22 @@ impl State {
             if self.allowed_castles & 2 != 0
                 && self
                     .full_occupancy_bitboard
-                    .and(WHITE_QUEEN_CASTLE_MASK)
+                    .and(WHITE_QUEEN_CASTLE_SPACE_MASK)
                     .value()
                     == 0
+                && !self.are_squares_attacked(!self.white_playing, WHITE_QUEEN_CASTLE_ATTACK_MASK)
             {
-                moves[*total_moves] = Move::new(4, 1, MoveType::QueenSideCastle);
+                moves[*total_moves] = Move::new(4, 2, MoveType::QueenSideCastle);
                 *total_moves += 1;
             }
         } else {
             if self.allowed_castles & 4 != 0
                 && self
                     .full_occupancy_bitboard
-                    .and(BLACK_KING_CASTLE_MASK)
+                    .and(BLACK_KING_CASTLE_SPACE_MASK)
                     .value()
                     == 0
+                && !self.are_squares_attacked(!self.white_playing, BLACK_KING_CASTLE_ATTACK_MASK)
             {
                 moves[*total_moves] = Move::new(60, 62, MoveType::KingSideCastle);
                 *total_moves += 1;
@@ -218,11 +307,12 @@ impl State {
             if self.allowed_castles & 8 != 0
                 && self
                     .full_occupancy_bitboard
-                    .and(BLACK_QUEEN_CASTLE_MASK)
+                    .and(BLACK_QUEEN_CASTLE_SPACE_MASK)
                     .value()
                     == 0
+                && !self.are_squares_attacked(!self.white_playing, BLACK_QUEEN_CASTLE_ATTACK_MASK)
             {
-                moves[*total_moves] = Move::new(60, 57, MoveType::QueenSideCastle);
+                moves[*total_moves] = Move::new(60, 58, MoveType::QueenSideCastle);
                 *total_moves += 1;
             }
         }
@@ -909,5 +999,43 @@ mod tests {
         let total_moves = state.calculate_moves(&mut moves);
 
         assert_eq!(total_moves, 7);
+    }
+
+    #[test]
+    fn test_blocked_white_castling_available_moves() {
+        let state = State::from_fen_notation("r3kq1r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            match player_move.move_type() {
+                MoveType::KingSideCastle | MoveType::QueenSideCastle => {
+                    total_tracked_moves += 1;
+                }
+                _ => {}
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 1);
+    }
+
+    #[test]
+    fn test_blocked_black_castling_available_moves() {
+        let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3KQ1R b KQkq - 0 1").unwrap();
+        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let total_moves = state.calculate_moves(&mut moves);
+        let mut total_tracked_moves = 0;
+
+        for player_move in moves.iter_mut().take(total_moves) {
+            match player_move.move_type() {
+                MoveType::KingSideCastle | MoveType::QueenSideCastle => {
+                    total_tracked_moves += 1;
+                }
+                _ => {}
+            }
+        }
+
+        assert_eq!(total_tracked_moves, 1);
     }
 }
