@@ -43,8 +43,8 @@ pub struct State {
     white_playing: bool,
     allowed_castles: u8,
     en_passant_index: u8,
-    half_move_clock: u8,
-    full_move_number: u8,
+    half_move_clock: u16,
+    full_move_number: u16,
 }
 
 impl State {
@@ -228,6 +228,184 @@ impl State {
         }
 
         false
+    }
+
+    /// Checks if the bitboards are valid
+    fn are_bitboards_valid(&self) -> bool {
+        for (square, piece) in self.squares.iter().enumerate() {
+            if *piece == Piece::Empty {
+                if self.white_occupancy_bitboard.is_set(square as u8)
+                    || self.black_occupancy_bitboard.is_set(square as u8)
+                    || self.full_occupancy_bitboard.is_set(square as u8)
+                {
+                    return false;
+                }
+            } else if piece.color() == PieceColor::White {
+                if !self.white_occupancy_bitboard.is_set(square as u8)
+                    || self.black_occupancy_bitboard.is_set(square as u8)
+                    || !self.full_occupancy_bitboard.is_set(square as u8)
+                    || !self.piece_bitboard[piece.index()].is_set(square as u8)
+                {
+                    return false;
+                }
+            } else if self.white_occupancy_bitboard.is_set(square as u8)
+                || !self.black_occupancy_bitboard.is_set(square as u8)
+                || !self.full_occupancy_bitboard.is_set(square as u8)
+                || !self.piece_bitboard[piece.index()].is_set(square as u8)
+            {
+                return false;
+            }
+        }
+
+        true
+    }
+
+    /// Sets a piece in a specific square
+    fn set_piece(&mut self, square: u8, piece: Piece) {
+        self.piece_bitboard[piece.index()] = self.piece_bitboard[piece.index()].set(square);
+        self.full_occupancy_bitboard = self.full_occupancy_bitboard.set(square);
+        if piece.color() == PieceColor::White {
+            self.white_occupancy_bitboard = self.white_occupancy_bitboard.set(square);
+        } else {
+            self.black_occupancy_bitboard = self.black_occupancy_bitboard.set(square);
+        }
+
+        self.squares[square as usize] = piece;
+    }
+
+    /// Unsets a piece in a specific square
+    fn unset_piece(&mut self, square: u8, piece: Piece) {
+        self.piece_bitboard[piece.index()] = self.piece_bitboard[piece.index()].unset(square);
+        self.full_occupancy_bitboard = self.full_occupancy_bitboard.unset(square);
+        if piece.color() == PieceColor::White {
+            self.white_occupancy_bitboard = self.white_occupancy_bitboard.unset(square);
+        } else {
+            self.black_occupancy_bitboard = self.black_occupancy_bitboard.unset(square);
+        }
+
+        self.squares[square as usize] = Piece::Empty;
+    }
+
+    /// Moves a piece from a specific square to another
+    fn move_piece(
+        &mut self,
+        origin_square: u8,
+        dest_square: u8,
+        origin_piece: Piece,
+        dest_piece: Piece,
+    ) {
+        self.unset_piece(origin_square, origin_piece);
+        self.set_piece(dest_square, dest_piece);
+    }
+
+    /// Applies a move to the current state
+    pub fn apply_move(&mut self, player_move: Move) {
+        let origin_square = player_move.origin_square();
+        let dest_square = player_move.destination_square();
+        let move_type = player_move.move_type();
+
+        // Calculates origin and destination piece (for promotions)
+        let origin_piece = self.squares[origin_square as usize];
+        let dest_piece = if player_move.is_promotion() {
+            Piece::from_piece_type(player_move.promotion_piece_type(), self.white_playing)
+        } else {
+            origin_piece
+        };
+        let previous_piece_index = if move_type == MoveType::EnPassantCapture {
+            if self.white_playing {
+                self.en_passant_index - 8
+            } else {
+                self.en_passant_index + 8
+            }
+        } else {
+            dest_square
+        };
+        let previous_piece = self.squares[previous_piece_index as usize];
+
+        // Removes the previous piece
+        if previous_piece != Piece::Empty {
+            self.unset_piece(previous_piece_index, previous_piece);
+        }
+
+        // Moves the new piece
+        self.move_piece(origin_square, dest_square, origin_piece, dest_piece);
+
+        match move_type {
+            // Moves the rook too in castling
+            MoveType::KingSideCastle => {
+                if self.white_playing {
+                    self.move_piece(7, 5, Piece::WhiteRook, Piece::WhiteRook);
+                } else {
+                    self.move_piece(63, 61, Piece::BlackRook, Piece::BlackRook);
+                }
+            }
+            MoveType::QueenSideCastle => {
+                if self.white_playing {
+                    self.move_piece(0, 3, Piece::WhiteRook, Piece::WhiteRook);
+                } else {
+                    self.move_piece(56, 59, Piece::BlackRook, Piece::BlackRook);
+                }
+            }
+            _ => {}
+        }
+
+        // Advances the half move clock if no captures or pawn moves occur
+        if player_move.is_capture() || origin_piece.piece_type() == PieceType::Pawn {
+            self.half_move_clock = 0;
+        } else {
+            self.half_move_clock += 1;
+        }
+
+        // Full move number goes up when black finishes playing
+        if !self.white_playing {
+            self.full_move_number += 1;
+        }
+
+        // Remove white king side castling rights
+        if origin_square == 7 || dest_square == 7 || origin_piece == Piece::WhiteKing {
+            self.allowed_castles &= !1;
+        }
+        // Remove white queen side castling rights
+        if origin_square == 0 || dest_square == 0 || origin_piece == Piece::WhiteKing {
+            self.allowed_castles &= !2;
+        }
+        // Remove black king side castling rights
+        if origin_square == 63 || dest_square == 63 || origin_piece == Piece::BlackKing {
+            self.allowed_castles &= !4;
+        }
+        // Remove black queen side castling rights
+        if origin_square == 56 || dest_square == 56 || origin_piece == Piece::BlackKing {
+            self.allowed_castles &= !8;
+        }
+
+        // Sets en passant square if applicable
+        if move_type == MoveType::DoublePawnPush {
+            let opposite_piece = if self.white_playing {
+                Piece::BlackPawn
+            } else {
+                Piece::WhitePawn
+            };
+            let is_en_passant = Bitboard::new(1 << dest_square)
+                .shift_left()
+                .or(Bitboard::new(1 << dest_square).shift_right())
+                .and(self.piece_bitboard[opposite_piece.index()])
+                .value()
+                != 0;
+            if is_en_passant {
+                self.en_passant_index = if self.white_playing {
+                    dest_square - 8
+                } else {
+                    dest_square + 8
+                };
+            } else {
+                self.en_passant_index = 0;
+            }
+        } else {
+            self.en_passant_index = 0;
+        }
+
+        // The next player is playing in the new turn
+        self.white_playing = !self.white_playing;
     }
 
     // Calculates the valid moves for the current state in the chessboard
@@ -1037,5 +1215,237 @@ mod tests {
         }
 
         assert_eq!(total_tracked_moves, 1);
+    }
+
+    #[test]
+    fn test_apply_move_with_black_en_passant() {
+        // Initial position
+        let mut state =
+            State::from_fen_notation("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+                .unwrap();
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 1);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(state.white_playing);
+
+        // White: e2 --> e4
+        state.apply_move(Move::new(12, 28, MoveType::DoublePawnPush));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 1);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Black: e7 --> e5
+        state.apply_move(Move::new(52, 36, MoveType::DoublePawnPush));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 2);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(state.white_playing);
+
+        // White: f2 --> f4
+        state.apply_move(Move::new(13, 29, MoveType::DoublePawnPush));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 2);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Black: e5 --> f4
+        state.apply_move(Move::new(36, 29, MoveType::Capture));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 3);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(state.white_playing);
+
+        // White: g2 --> g4
+        state.apply_move(Move::new(14, 30, MoveType::DoublePawnPush));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 22);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 3);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Black: f4 --> g3
+        state.apply_move(Move::new(29, 22, MoveType::EnPassantCapture));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 4);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(state.white_playing);
+
+        // White: g1 --> f3
+        state.apply_move(Move::new(6, 21, MoveType::QuietMove));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 1);
+        assert_eq!(state.full_move_number, 4);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Black: g3 --> g2
+        state.apply_move(Move::new(22, 14, MoveType::QuietMove));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 5);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(state.white_playing);
+
+        // White: f1 --> d3
+        state.apply_move(Move::new(5, 19, MoveType::QuietMove));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 1);
+        assert_eq!(state.full_move_number, 5);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Black: g2 --> h1
+        state.apply_move(Move::new(14, 7, MoveType::CaptureAndPromotionToQueen));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 6);
+        assert_eq!(state.allowed_castles, 14);
+        assert!(state.white_playing);
+
+        assert_eq!(
+            state.get_fen_notation(),
+            "rnbqkbnr/pppp1ppp/8/8/4P3/3B1N2/PPPP3P/RNBQK2q w Qkq - 0 6"
+        );
+    }
+
+    #[test]
+    fn test_apply_move_with_white_en_passant() {
+        // Initial position
+        let mut state =
+            State::from_fen_notation("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+                .unwrap();
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 1);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(state.white_playing);
+
+        // White: e2 --> e4
+        state.apply_move(Move::new(12, 28, MoveType::DoublePawnPush));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 1);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Black: d7 --> d5
+        state.apply_move(Move::new(51, 35, MoveType::DoublePawnPush));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 2);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(state.white_playing);
+
+        // White: e4 --> d5
+        state.apply_move(Move::new(28, 35, MoveType::Capture));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 2);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Black: e7 --> e5
+        state.apply_move(Move::new(52, 36, MoveType::DoublePawnPush));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 44);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 3);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(state.white_playing);
+
+        // White: d5 --> e6
+        state.apply_move(Move::new(35, 44, MoveType::EnPassantCapture));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 3);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Black: e8 --> e7
+        state.apply_move(Move::new(60, 52, MoveType::QuietMove));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 1);
+        assert_eq!(state.full_move_number, 4);
+        assert_eq!(state.allowed_castles, 3);
+        assert!(state.white_playing);
+
+        assert_eq!(
+            state.get_fen_notation(),
+            "rnbq1bnr/ppp1kppp/4P3/8/8/8/PPPP1PPP/RNBQKBNR w KQ - 1 4"
+        );
+    }
+
+    #[test]
+    fn test_apply_move_with_white_king_side_castling() {
+        let mut state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+
+        state.apply_move(Move::new(4, 6, MoveType::KingSideCastle));
+
+        assert_eq!(
+            state.get_fen_notation(),
+            "r3k2r/8/8/8/8/8/8/R4RK1 b kq - 1 1"
+        );
+    }
+
+    #[test]
+    fn test_apply_move_with_white_queen_side_castling() {
+        let mut state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+
+        state.apply_move(Move::new(4, 2, MoveType::QueenSideCastle));
+
+        assert_eq!(
+            state.get_fen_notation(),
+            "r3k2r/8/8/8/8/8/8/2KR3R b kq - 1 1"
+        );
+    }
+
+    #[test]
+    fn test_apply_move_with_black_king_side_castling() {
+        let mut state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
+
+        state.apply_move(Move::new(60, 62, MoveType::KingSideCastle));
+
+        assert_eq!(
+            state.get_fen_notation(),
+            "r4rk1/8/8/8/8/8/8/R3K2R w KQ - 1 2"
+        );
+    }
+
+    #[test]
+    fn test_apply_move_with_black_queen_side_castling() {
+        let mut state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
+
+        state.apply_move(Move::new(60, 58, MoveType::QueenSideCastle));
+
+        state.print_bitboard();
+
+        assert_eq!(
+            state.get_fen_notation(),
+            "2kr3r/8/8/8/8/8/8/R3K2R w KQ - 1 2"
+        );
     }
 }

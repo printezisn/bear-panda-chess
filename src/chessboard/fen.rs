@@ -36,8 +36,8 @@ pub struct FenState {
     pub white_playing: bool,
     pub allowed_castles: u8,
     pub en_passant_index: u8,
-    pub half_move_clock: u8,
-    pub full_move_number: u8,
+    pub half_move_clock: u16,
+    pub full_move_number: u16,
 }
 
 impl FenState {
@@ -156,13 +156,13 @@ impl FenState {
         }
 
         // Calculate the half move clock from the 5th component
-        let half_move_clock: Result<u8, _> = components[4].parse();
+        let half_move_clock: Result<u16, _> = components[4].parse();
         if half_move_clock.is_err() {
             return Err(FenNotationError::InvalidHalfMoveClock);
         }
 
         // Calculate the full move number from the 6th component
-        let full_move_number: Result<u8, _> = components[5].parse();
+        let full_move_number: Result<u16, _> = components[5].parse();
         if full_move_number.is_err() {
             return Err(FenNotationError::InvalidFullMoveNumber);
         }
