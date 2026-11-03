@@ -599,7 +599,7 @@ impl State {
         } else {
             let piece_bitboard = self.piece_bitboard[Piece::BlackPawn.index()];
 
-            if file > 0 && piece_bitboard.is_set(self.en_passant_index + 9) {
+            if file < 7 && piece_bitboard.is_set(self.en_passant_index + 9) {
                 moves[*total_moves] = Move::new(
                     u16::from(self.en_passant_index + 9),
                     u16::from(self.en_passant_index),
@@ -609,7 +609,7 @@ impl State {
                 *total_moves += 1;
             }
 
-            if file < 7 && piece_bitboard.is_set(self.en_passant_index + 7) {
+            if file > 0 && piece_bitboard.is_set(self.en_passant_index + 7) {
                 moves[*total_moves] = Move::new(
                     u16::from(self.en_passant_index + 7),
                     u16::from(self.en_passant_index),
