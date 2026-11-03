@@ -31,7 +31,7 @@ fn generate_moves(state: &mut State, depth: u8) -> (u64, Duration) {
 
     let total_moves = generate_moves_recursive(state, depth);
 
-    (total_moves, Instant::now() - now)
+    (total_moves, now.elapsed())
 }
 
 pub fn evaluate_move_generation() {
