@@ -1,3 +1,4 @@
+use super::piece::Piece;
 use super::piece::PieceType;
 
 const CAPTURE_MASK: u16 = 1 << 14;
@@ -6,6 +7,7 @@ const PROMOTION_PIECE_MASK: u16 = (1 << 12) | (1 << 13);
 
 /// Represents the type of move
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+#[repr(u8)]
 pub enum MoveType {
     QuietMove,
     DoublePawnPush,
@@ -123,6 +125,21 @@ impl Move {
             self.move_type()
         );
     }
+}
+
+/// Metadata about the application of a specific move
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct MoveApplication {
+    pub origin_square: u8,
+    pub origin_piece: Piece,
+    pub dest_square: u8,
+    pub dest_piece: Piece,
+    pub move_type: MoveType,
+    pub previous_piece_square: u8,
+    pub previous_piece: Piece,
+    pub previous_allowed_castles: u8,
+    pub previous_en_passant_index: u8,
+    pub previous_half_move_clock: u16,
 }
 
 #[cfg(test)]

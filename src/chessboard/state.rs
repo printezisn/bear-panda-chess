@@ -14,6 +14,7 @@ use super::piece::Piece;
 use super::piece::PieceColor;
 use super::piece::PieceType;
 use super::piece_move::Move;
+use super::piece_move::MoveApplication;
 use super::piece_move::MoveType;
 
 // Masks for the pawns in their first ranks (for white and black)
@@ -299,7 +300,7 @@ impl State {
     }
 
     /// Applies a move to the current state
-    pub fn apply_move(&mut self, player_move: Move) {
+    pub fn apply_move(&mut self, player_move: Move) -> MoveApplication {
         let origin_square = player_move.origin_square();
         let dest_square = player_move.destination_square();
         let move_type = player_move.move_type();
@@ -311,7 +312,7 @@ impl State {
         } else {
             origin_piece
         };
-        let previous_piece_index = if move_type == MoveType::EnPassantCapture {
+        let previous_piece_square = if move_type == MoveType::EnPassantCapture {
             if self.white_playing {
                 self.en_passant_index - 8
             } else {
@@ -320,11 +321,11 @@ impl State {
         } else {
             dest_square
         };
-        let previous_piece = self.squares[previous_piece_index as usize];
+        let previous_piece = self.squares[previous_piece_square as usize];
 
         // Removes the previous piece
         if previous_piece != Piece::Empty {
-            self.unset_piece(previous_piece_index, previous_piece);
+            self.unset_piece(previous_piece_square, previous_piece);
         }
 
         // Moves the new piece
@@ -350,6 +351,7 @@ impl State {
         }
 
         // Advances the half move clock if no captures or pawn moves occur
+        let previous_half_move_clock = self.half_move_clock;
         if player_move.is_capture() || origin_piece.piece_type() == PieceType::Pawn {
             self.half_move_clock = 0;
         } else {
@@ -362,6 +364,7 @@ impl State {
         }
 
         // Remove white king side castling rights
+        let previous_allowed_castles = self.allowed_castles;
         if origin_square == 7 || dest_square == 7 || origin_piece == Piece::WhiteKing {
             self.allowed_castles &= !1;
         }
@@ -379,6 +382,7 @@ impl State {
         }
 
         // Sets en passant square if applicable
+        let previous_en_passant_index = self.en_passant_index;
         if move_type == MoveType::DoublePawnPush {
             let opposite_piece = if self.white_playing {
                 Piece::BlackPawn
@@ -405,6 +409,65 @@ impl State {
         }
 
         // The next player is playing in the new turn
+        self.white_playing = !self.white_playing;
+
+        MoveApplication {
+            origin_square,
+            origin_piece,
+            dest_square,
+            dest_piece,
+            move_type,
+            previous_piece_square,
+            previous_piece,
+            previous_allowed_castles,
+            previous_en_passant_index,
+            previous_half_move_clock,
+        }
+    }
+
+    /// Unapply the last applied move
+    pub fn unapply_move(&mut self, move_application: MoveApplication) {
+        // Return the moved pieces to their previous positions
+        self.move_piece(
+            move_application.dest_square,
+            move_application.origin_square,
+            move_application.dest_piece,
+            move_application.origin_piece,
+        );
+        if move_application.previous_piece != Piece::Empty {
+            self.set_piece(
+                move_application.previous_piece_square,
+                move_application.previous_piece,
+            );
+        }
+
+        // In case of castling, return the rook to its original position
+        match move_application.move_type {
+            MoveType::KingSideCastle => {
+                if self.white_playing {
+                    self.move_piece(61, 63, Piece::BlackRook, Piece::BlackRook);
+                } else {
+                    self.move_piece(5, 7, Piece::WhiteRook, Piece::WhiteRook);
+                }
+            }
+            MoveType::QueenSideCastle => {
+                if self.white_playing {
+                    self.move_piece(59, 56, Piece::BlackRook, Piece::BlackRook);
+                } else {
+                    self.move_piece(3, 0, Piece::WhiteRook, Piece::WhiteRook);
+                }
+            }
+            _ => {}
+        }
+
+        // Set the previous metadata
+        self.allowed_castles = move_application.previous_allowed_castles;
+        self.en_passant_index = move_application.previous_en_passant_index;
+        self.half_move_clock = move_application.previous_half_move_clock;
+        if self.white_playing {
+            self.full_move_number -= 1;
+        }
+
         self.white_playing = !self.white_playing;
     }
 
@@ -1311,6 +1374,23 @@ mod tests {
         assert_eq!(state.allowed_castles, 15);
         assert!(!state.white_playing);
 
+        // Checkpoint
+        let current_fen = state.get_fen_notation();
+
+        // Black: g2 --> h1
+        let move_application =
+            state.apply_move(Move::new(14, 7, MoveType::CaptureAndPromotionToQueen));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 6);
+        assert_eq!(state.allowed_castles, 14);
+        assert!(state.white_playing);
+
+        // Unapply move
+        state.unapply_move(move_application);
+        assert_eq!(state.get_fen_notation(), current_fen);
+
         // Black: g2 --> h1
         state.apply_move(Move::new(14, 7, MoveType::CaptureAndPromotionToQueen));
         assert!(state.are_bitboards_valid());
@@ -1338,6 +1418,22 @@ mod tests {
         assert_eq!(state.full_move_number, 1);
         assert_eq!(state.allowed_castles, 15);
         assert!(state.white_playing);
+
+        // Checkpoint
+        let current_fen = state.get_fen_notation();
+
+        // White: e2 --> e4
+        let move_application = state.apply_move(Move::new(12, 28, MoveType::DoublePawnPush));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 1);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Unapply move
+        state.unapply_move(move_application);
+        assert_eq!(state.get_fen_notation(), current_fen);
 
         // White: e2 --> e4
         state.apply_move(Move::new(12, 28, MoveType::DoublePawnPush));
@@ -1375,6 +1471,22 @@ mod tests {
         assert_eq!(state.allowed_castles, 15);
         assert!(state.white_playing);
 
+        // Checkpoint
+        let current_fen = state.get_fen_notation();
+
+        // White: d5 --> e6
+        let move_application = state.apply_move(Move::new(35, 44, MoveType::EnPassantCapture));
+        assert!(state.are_bitboards_valid());
+        assert_eq!(state.en_passant_index, 0);
+        assert_eq!(state.half_move_clock, 0);
+        assert_eq!(state.full_move_number, 3);
+        assert_eq!(state.allowed_castles, 15);
+        assert!(!state.white_playing);
+
+        // Unapply move
+        state.unapply_move(move_application);
+        assert_eq!(state.get_fen_notation(), current_fen);
+
         // White: d5 --> e6
         state.apply_move(Move::new(35, 44, MoveType::EnPassantCapture));
         assert!(state.are_bitboards_valid());
@@ -1403,6 +1515,12 @@ mod tests {
     fn test_apply_move_with_white_king_side_castling() {
         let mut state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
 
+        let current_fen = state.get_fen_notation();
+        let move_application = state.apply_move(Move::new(4, 6, MoveType::KingSideCastle));
+
+        state.unapply_move(move_application);
+        assert_eq!(state.get_fen_notation(), current_fen);
+
         state.apply_move(Move::new(4, 6, MoveType::KingSideCastle));
 
         assert_eq!(
@@ -1414,6 +1532,12 @@ mod tests {
     #[test]
     fn test_apply_move_with_white_queen_side_castling() {
         let mut state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+
+        let current_fen = state.get_fen_notation();
+        let move_application = state.apply_move(Move::new(4, 2, MoveType::QueenSideCastle));
+
+        state.unapply_move(move_application);
+        assert_eq!(state.get_fen_notation(), current_fen);
 
         state.apply_move(Move::new(4, 2, MoveType::QueenSideCastle));
 
@@ -1427,6 +1551,12 @@ mod tests {
     fn test_apply_move_with_black_king_side_castling() {
         let mut state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
 
+        let current_fen = state.get_fen_notation();
+        let move_application = state.apply_move(Move::new(60, 62, MoveType::KingSideCastle));
+
+        state.unapply_move(move_application);
+        assert_eq!(state.get_fen_notation(), current_fen);
+
         state.apply_move(Move::new(60, 62, MoveType::KingSideCastle));
 
         assert_eq!(
@@ -1439,9 +1569,13 @@ mod tests {
     fn test_apply_move_with_black_queen_side_castling() {
         let mut state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
 
-        state.apply_move(Move::new(60, 58, MoveType::QueenSideCastle));
+        let current_fen = state.get_fen_notation();
+        let move_application = state.apply_move(Move::new(60, 58, MoveType::QueenSideCastle));
 
-        state.print_bitboard();
+        state.unapply_move(move_application);
+        assert_eq!(state.get_fen_notation(), current_fen);
+
+        state.apply_move(Move::new(60, 58, MoveType::QueenSideCastle));
 
         assert_eq!(
             state.get_fen_notation(),
