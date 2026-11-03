@@ -10,8 +10,8 @@ fn generate_moves_recursive(state: &mut State, depth: u8) -> u64 {
     let total_moves = state.calculate_moves(&mut moves);
     let mut counter = 0_u64;
 
-    for i in 0..total_moves {
-        let move_application = state.apply_move(moves[i]);
+    for player_move in moves.iter().take(total_moves) {
+        let move_application = state.apply_move(*player_move);
         if state.is_legal() {
             if depth == 1 {
                 counter += 1;
