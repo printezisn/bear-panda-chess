@@ -3,7 +3,6 @@ use super::chessboard::piece_move::MoveType;
 use super::chessboard::state::State;
 
 use std::time::Duration;
-use std::time::Instant;
 
 fn generate_moves_recursive(state: &mut State, depth: u8) -> u64 {
     let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
