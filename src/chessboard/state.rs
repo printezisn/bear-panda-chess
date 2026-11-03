@@ -425,6 +425,13 @@ impl State {
         }
     }
 
+    /// Indicates if the current state is legal. It's illegal if the king of the opposite color is attacked
+    /// at the beginning of the turn.
+    pub fn is_legal(&self) -> bool {
+        let piece = Piece::from_piece_type(PieceType::King, !self.white_playing);
+        !self.are_squares_attacked(self.white_playing, self.piece_bitboard[piece.index()])
+    }
+
     /// Unapply the last applied move
     pub fn unapply_move(&mut self, move_application: MoveApplication) {
         // Return the moved pieces to their previous positions
@@ -1581,5 +1588,16 @@ mod tests {
             state.get_fen_notation(),
             "2kr3r/8/8/8/8/8/8/R3K2R w KQ - 1 2"
         );
+    }
+
+    #[test]
+    fn test_is_legal() {
+        let mut state = State::from_fen_notation("4r1k1/8/8/8/4B3/8/8/4K3 w - - 0 1").unwrap();
+
+        assert!(state.is_legal());
+
+        state.apply_move(Move::new(28, 19, MoveType::QuietMove));
+
+        assert!(!state.is_legal());
     }
 }
