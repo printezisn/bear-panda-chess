@@ -74,6 +74,11 @@ pub struct Move {
 }
 
 impl Move {
+    /// Creates an empty move
+    pub fn empty() -> Self {
+        Self { value: 0 }
+    }
+
     /// Creates a move based on an origin square, a destination square and a move type
     pub fn new(origin_square: u16, destination_square: u16, move_type: MoveType) -> Self {
         Self {

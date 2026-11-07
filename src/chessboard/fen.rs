@@ -146,7 +146,7 @@ impl FenState {
         let mut en_passant_index = 0;
 
         if components[3] != "-" {
-            let index_option = algebraic_position_to_index(components[3].as_bytes());
+            let index_option = algebraic_position_to_index(components[3]);
             match index_option {
                 Some(index) => en_passant_index = index,
                 _ => {

@@ -1,7 +1,7 @@
 mod bitboard;
 mod fen;
 mod leaper_attacks;
-mod notation;
+pub mod notation;
 pub mod piece;
 pub mod piece_move;
 mod sliding_attacks;

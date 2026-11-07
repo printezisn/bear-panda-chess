@@ -893,7 +893,7 @@ mod tests {
     #[test]
     fn test_rook_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -914,7 +914,7 @@ mod tests {
     #[test]
     fn test_king_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -937,7 +937,7 @@ mod tests {
     #[test]
     fn test_queen_available_moves() {
         let state = State::from_fen_notation("q3k2r/8/8/8/8/8/8/R3K2R b KQq - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -961,7 +961,7 @@ mod tests {
             "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 1",
         )
         .unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_rook_moves = 0;
         let mut total_tracked_captures = 0;
@@ -982,7 +982,7 @@ mod tests {
     #[test]
     fn test_white_promotion_available_moves() {
         let state = State::from_fen_notation("1k6/P6k/8/8/8/8/8/K7 w - - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_promotions = 0;
@@ -1003,7 +1003,7 @@ mod tests {
     #[test]
     fn test_black_promotion_available_moves() {
         let state = State::from_fen_notation("k7/8/8/8/8/8/p7/1N5K b - - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_promotions = 0;
@@ -1027,7 +1027,7 @@ mod tests {
             "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 1",
         )
         .unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -1053,7 +1053,7 @@ mod tests {
             "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
         )
         .unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -1079,7 +1079,7 @@ mod tests {
             "rnbqkbnr/pp2pppp/8/3p4/3P4/2p5/PPP1PPPP/RNBQKBNR w KQkq - 0 1",
         )
         .unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -1105,7 +1105,7 @@ mod tests {
             "rnbqkbnr/ppp1pppp/2P5/3p4/3P4/8/PP2PPPP/RNBQKBNR b KQkq - 0 1",
         )
         .unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -1128,7 +1128,7 @@ mod tests {
     #[test]
     fn test_white_pawn_en_passant_available_moves() {
         let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -1151,7 +1151,7 @@ mod tests {
     #[test]
     fn test_black_pawn_en_passant_available_moves() {
         let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 b - e4 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
@@ -1174,7 +1174,7 @@ mod tests {
     #[test]
     fn test_white_castling_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
 
@@ -1193,7 +1193,7 @@ mod tests {
     #[test]
     fn test_black_castling_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
 
@@ -1214,7 +1214,7 @@ mod tests {
         let state =
             State::from_fen_notation("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
                 .unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
 
         assert_eq!(total_moves, 20);
@@ -1223,7 +1223,7 @@ mod tests {
     #[test]
     fn test_position_with_castling_total_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
 
         assert_eq!(total_moves, 26);
@@ -1232,7 +1232,7 @@ mod tests {
     #[test]
     fn test_position_with_promotions_total_moves() {
         let state = State::from_fen_notation("8/P6k/8/8/8/8/8/K7 w - - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
 
         assert_eq!(total_moves, 7);
@@ -1241,7 +1241,7 @@ mod tests {
     #[test]
     fn test_position_with_en_passant_total_moves() {
         let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
 
         assert_eq!(total_moves, 7);
@@ -1250,7 +1250,7 @@ mod tests {
     #[test]
     fn test_blocked_white_castling_available_moves() {
         let state = State::from_fen_notation("r3kq1r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
 
@@ -1269,7 +1269,7 @@ mod tests {
     #[test]
     fn test_blocked_black_castling_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3KQ1R b KQkq - 0 1").unwrap();
-        let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+        let mut moves = [Move::empty(); 256];
         let total_moves = state.calculate_moves(&mut moves);
         let mut total_tracked_moves = 0;
 

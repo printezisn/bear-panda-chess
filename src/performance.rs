@@ -1,13 +1,12 @@
 use super::chessboard::piece_move::Move;
-use super::chessboard::piece_move::MoveType;
 use super::chessboard::state::State;
 
 use std::time::Duration;
 
-fn generate_moves_recursive(state: &mut State, depth: u8) -> u64 {
-    let mut moves = [Move::new(0, 0, MoveType::QuietMove); 256];
+fn generate_moves_recursive(state: &mut State, depth: u8) -> u128 {
+    let mut moves = [Move::empty(); 256];
     let total_moves = state.calculate_moves(&mut moves);
-    let mut counter = 0_u64;
+    let mut counter = 0_u128;
 
     for player_move in moves.iter().take(total_moves) {
         let move_application = state.apply_move(*player_move);
@@ -25,7 +24,7 @@ fn generate_moves_recursive(state: &mut State, depth: u8) -> u64 {
     counter
 }
 
-fn generate_moves(state: &mut State, depth: u8) -> (u64, Duration) {
+fn generate_moves(state: &mut State, depth: u8) -> (u128, Duration) {
     let now = std::time::Instant::now();
 
     let total_moves = generate_moves_recursive(state, depth);
@@ -49,8 +48,13 @@ pub fn perft(max_depth: u8) {
         let mut state = State::from_fen_notation(notation).unwrap();
         for depth in 1..=max_depth {
             let (total_moves, elapsed) = generate_moves(&mut state, depth);
+            let nps = if elapsed.as_millis() == 0 {
+                0_u128
+            } else {
+                (total_moves / elapsed.as_millis()) * 1000
+            };
 
-            println!("Depth {depth}: {total_moves} ({elapsed:?})");
+            println!("Depth {depth}: {total_moves} ({elapsed:?}). NPS: {nps}");
         }
     }
 }
