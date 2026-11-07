@@ -117,6 +117,7 @@ impl Move {
     }
 
     /// Prints the move
+    #[allow(dead_code)]
     pub fn print(self) {
         println!(
             "origin = {}, destination = {}, move type = {:?}",

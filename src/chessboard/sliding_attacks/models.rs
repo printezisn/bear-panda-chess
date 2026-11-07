@@ -7,15 +7,6 @@ pub struct OccupancyAttacks {
     pub attacks: Bitboard,
 }
 
-impl OccupancyAttacks {
-    pub const fn new() -> Self {
-        Self {
-            occupancy: Bitboard::new(0),
-            attacks: Bitboard::new(0),
-        }
-    }
-}
-
 /// Contains metadata for a square, like its mask, etc.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct SquareMetadata {

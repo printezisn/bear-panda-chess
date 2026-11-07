@@ -72,6 +72,7 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces diagonally left and up, while applying
     /// a mask so that pieces which are already in the first file, are dropped.
+    #[allow(dead_code)]
     pub const fn shift_left_up(self) -> Self {
         Self {
             board: (self.board & FILE_B_TO_H_MASK) << 7,
@@ -87,6 +88,7 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces diagonally right and up, while applying
     /// a mask so that pieces which are already in the last file, are dropped.
+    #[allow(dead_code)]
     pub const fn shift_right_up(self) -> Self {
         Self {
             board: (self.board & FILE_A_TO_G_MASK) << 9,
@@ -103,6 +105,7 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces diagonally right and down, while applying a mask
     /// so that pieces which are already in the last file, are dropped.
+    #[allow(dead_code)]
     pub const fn shift_right_down(self) -> Self {
         Self {
             board: (self.board & FILE_A_TO_G_MASK) >> 7,
@@ -118,6 +121,7 @@ impl Bitboard {
 
     /// Shifts all bitboard pieces diagonally left and down, while applying a mask
     /// so that pieces which are already in the first file, are dropped.
+    #[allow(dead_code)]
     pub const fn shift_left_down(self) -> Self {
         Self {
             board: (self.board & FILE_B_TO_H_MASK) >> 9,
@@ -144,6 +148,7 @@ impl Bitboard {
     }
 
     /// Prints the bitboard in a chessboard orientation
+    #[allow(dead_code)]
     pub fn print(self) {
         for rank in (0..8).rev() {
             for file in 0..8 {

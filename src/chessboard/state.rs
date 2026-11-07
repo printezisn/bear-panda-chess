@@ -107,12 +107,8 @@ impl State {
         Ok(state)
     }
 
-    /// Returns the pieces per square
-    pub fn squares(&self) -> &[Piece; 64] {
-        &self.squares
-    }
-
     /// Converts the state to fen notation
+    #[allow(dead_code)]
     pub fn get_fen_notation(&self) -> String {
         FenState {
             squares: self.squares,
@@ -126,6 +122,7 @@ impl State {
     }
 
     /// Prints the chessboard to the terminal
+    #[allow(dead_code)]
     pub fn print_bitboard(&self) {
         for rank_index in (0..8).rev() {
             for file_index in 0..8 {
@@ -232,6 +229,7 @@ impl State {
     }
 
     /// Checks if the bitboards are valid
+    #[allow(dead_code)]
     fn are_bitboards_valid(&self) -> bool {
         for (square, piece) in self.squares.iter().enumerate() {
             if *piece == Piece::Empty {

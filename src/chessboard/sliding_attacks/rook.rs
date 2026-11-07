@@ -264,6 +264,7 @@ pub fn rook_attacks(square: usize, occupancy: Bitboard) -> Bitboard {
 }
 
 /// Calculates magic numbers for rook sliding attacks
+#[allow(dead_code)]
 fn calculate_rook_magic_numbers() -> [u64; 64] {
     let mut magic_numbers = [0u64; 64];
     let mut rng = rand::rng();

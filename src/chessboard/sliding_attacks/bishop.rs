@@ -310,6 +310,7 @@ pub fn bishop_attacks(square: usize, occupancy: Bitboard) -> Bitboard {
 }
 
 /// Calculates magic numbers for bishop sliding attacks
+#[allow(dead_code)]
 fn calculate_bishop_magic_numbers() -> [u64; 64] {
     let mut magic_numbers = [0u64; 64];
     let mut rng = rand::rng();

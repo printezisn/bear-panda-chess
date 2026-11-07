@@ -33,7 +33,7 @@ fn generate_moves(state: &mut State, depth: u8) -> (u64, Duration) {
     (total_moves, now.elapsed())
 }
 
-pub fn evaluate_move_generation() {
+pub fn perft(max_depth: u8) {
     let fen_notations = [
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
         "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
@@ -47,7 +47,7 @@ pub fn evaluate_move_generation() {
         println!("Position: {notation}");
 
         let mut state = State::from_fen_notation(notation).unwrap();
-        for depth in 1..=5 {
+        for depth in 1..=max_depth {
             let (total_moves, elapsed) = generate_moves(&mut state, depth);
 
             println!("Depth {depth}: {total_moves} ({elapsed:?})");
