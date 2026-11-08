@@ -69,11 +69,6 @@ fn search_internal(
         return (maximizing_player * state.evaluate(white_side), false);
     }
 
-    // if it's a stalemate, the search stops and the score is 0 (tie)
-    if state.is_stalemate() {
-        return (0, false);
-    }
-
     // Generates the available moves
     let mut moves = [Move::empty(); 256];
     let total_moves = state.calculate_moves(&mut moves);

@@ -470,17 +470,6 @@ impl State {
         self.are_squares_attacked(!self.white_playing, self.piece_bitboard[piece.index()])
     }
 
-    /// Indicates if the current state represents a stalemate
-    pub fn is_stalemate(&self) -> bool {
-        if self.half_move_clock >= 50 {
-            return true;
-        }
-
-        // TODO: Check for threefold repetition
-
-        false
-    }
-
     /// Unapply the last applied move
     pub fn unapply_move(&mut self, move_application: MoveApplication) {
         // Return the moved pieces to their previous positions

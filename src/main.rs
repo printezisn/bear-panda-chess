@@ -1,6 +1,7 @@
 #![allow(clippy::cast_possible_truncation)]
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::large_stack_arrays)]
+#![allow(clippy::too_many_arguments)]
 
 mod chessboard;
 mod performance;
