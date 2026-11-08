@@ -1,7 +1,16 @@
-use super::chessboard::notation::algebraic_move_to_indexes;
+use std::io;
+use std::io::BufRead;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
+use std::thread;
+
+use super::chessboard::notation::{algebraic_move_to_indexes, indexes_to_algebraic_move};
 use super::chessboard::piece_move::Move;
 use super::chessboard::state::State;
 use super::performance::perft;
+use super::search::search;
 
 const INITIAL_FEN_NOTATION: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -53,7 +62,7 @@ pub struct UciRunner {
     movestogo: u64,
     movetime: u64,
     infinite: bool,
-    depth: u64,
+    depth: u8,
 }
 
 impl UciRunner {
@@ -84,8 +93,44 @@ impl UciRunner {
         self.depth = 5;
     }
 
-    /// Parses a line and runs the required commands
-    pub fn run(&mut self, line: &str) -> Result<bool, String> {
+    /// Waits for input and runs commands
+    pub fn run(&mut self) {
+        let (sx, rx) = mpsc::channel::<String>();
+        let sx_clone = sx.clone();
+        let stop_flag = Arc::new(AtomicBool::new(false));
+
+        // Thread that waits for input
+        thread::spawn(move || {
+            let stdin = io::stdin();
+
+            for result in stdin.lock().lines() {
+                if let Ok(line) = result {
+                    if let Err(err) = sx_clone.send(line) {
+                        eprintln!("An error occured: {err:?}");
+                    }
+                } else {
+                    break;
+                }
+            }
+
+            if let Err(err) = sx_clone.send("quit".to_string()) {
+                eprintln!("An error occured: {err:?}");
+            }
+        });
+
+        for line in rx {
+            let result = self.run_command(line.as_str(), &stop_flag);
+
+            if result.is_err() {
+                eprintln!("{}", result.err().unwrap());
+            } else if !result.unwrap() {
+                break;
+            }
+        }
+    }
+
+    /// Parses a line and runs the required command
+    fn run_command(&mut self, line: &str, stop_flag: &Arc<AtomicBool>) -> Result<bool, String> {
         let line_parts: Vec<&str> = line.split_whitespace().collect();
 
         if line_parts.is_empty() {
@@ -110,6 +155,8 @@ impl UciRunner {
             let depth = parse_arg::<u8>(&line_parts, 1)?;
 
             perft(depth);
+        } else if line_parts[0] == "stop" {
+            stop_flag.store(true, Ordering::Relaxed);
         } else if line_parts[0] == "position" {
             let mut index = 0_usize;
             let mut setting_moves = false;
@@ -173,6 +220,7 @@ impl UciRunner {
             let mut index = 1;
 
             self.reset_params();
+            stop_flag.store(false, Ordering::Relaxed);
 
             while index < line_parts.len() {
                 match line_parts[index] {
@@ -212,6 +260,31 @@ impl UciRunner {
 
                 index += 1;
             }
+
+            let max_depth = if self.infinite { 20 } else { self.depth };
+            let mut state = self.state.clone();
+            let stop_flag_clone = Arc::clone(stop_flag);
+
+            thread::spawn(move || {
+                let result = search(&mut state, max_depth, &stop_flag_clone);
+                match result {
+                    Some(best_move) => {
+                        println!(
+                            "bestmove {}",
+                            indexes_to_algebraic_move(
+                                best_move.origin_square(),
+                                best_move.destination_square(),
+                                best_move.is_promotion(),
+                                best_move.promotion_piece_type()
+                            )
+                            .unwrap()
+                        );
+                    }
+                    None => {
+                        println!("bestmove 0000");
+                    }
+                }
+            });
         }
 
         Ok(true)

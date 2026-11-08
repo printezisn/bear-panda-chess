@@ -42,7 +42,7 @@ pub fn algebraic_position_to_index(position: &str) -> Option<u8> {
 }
 
 /// Converts an index (0-63) to a position in algebraic notation (e.g. e4)
-pub fn index_to_algebraic_position(index: u8) -> Option<[char; 2]> {
+pub fn index_to_algebraic_position(index: u8) -> Option<String> {
     if index > 63 {
         return None;
     }
@@ -50,7 +50,11 @@ pub fn index_to_algebraic_position(index: u8) -> Option<[char; 2]> {
     let rank = char::from_digit(u32::from((index >> 3) + 1), 10).unwrap();
     let file = char::from_u32(u32::from(97 + (index & 7))).unwrap();
 
-    Some([file, rank])
+    let mut result = String::new();
+    result.push(file);
+    result.push(rank);
+
+    Some(result)
 }
 
 /// Converts an algebraic move representation (e.g. e2e4) into indexes
@@ -73,6 +77,31 @@ pub fn algebraic_move_to_indexes(position: &str) -> Option<(u8, u8, PieceType)> 
     };
 
     Some((from.unwrap(), to.unwrap(), promotion_piece_type))
+}
+
+/// Converts indexes to an algebraic move (e.g. e2e4)
+pub fn indexes_to_algebraic_move(
+    from: u8,
+    to: u8,
+    is_promotion: bool,
+    promotion_piece_type: PieceType,
+) -> Option<String> {
+    let mut result = String::new();
+
+    result.push_str(index_to_algebraic_position(from)?.as_str());
+    result.push_str(index_to_algebraic_position(to)?.as_str());
+    result.push_str(if is_promotion {
+        match promotion_piece_type {
+            PieceType::Queen => "q",
+            PieceType::Rook => "r",
+            PieceType::Knight => "n",
+            _ => "b",
+        }
+    } else {
+        ""
+    });
+
+    Some(result)
 }
 
 #[cfg(test)]
@@ -125,21 +154,21 @@ mod tests {
     fn test_index_to_algebraic_position_e4() {
         let position = index_to_algebraic_position(28);
 
-        assert_eq!(position, Some(['e', '4']));
+        assert_eq!(position, Some("e4".to_string()));
     }
 
     #[test]
     fn test_index_to_algebraic_position_h8() {
         let position = index_to_algebraic_position(63);
 
-        assert_eq!(position, Some(['h', '8']));
+        assert_eq!(position, Some("h8".to_string()));
     }
 
     #[test]
     fn test_index_to_algebraic_position_b1() {
         let position = index_to_algebraic_position(1);
 
-        assert_eq!(position, Some(['b', '1']));
+        assert_eq!(position, Some("b1".to_string()));
     }
 
     #[test]
@@ -176,5 +205,19 @@ mod tests {
         let result = algebraic_move_to_indexes("j7j8");
 
         assert_eq!(result, None);
+    }
+
+    #[test]
+    fn test_indexes_to_algebraic_move() {
+        let result = indexes_to_algebraic_move(12, 28, false, PieceType::Bishop);
+
+        assert_eq!(result, Some("e2e4".to_string()));
+    }
+
+    #[test]
+    fn test_indexes_to_algebraic_move_promotion() {
+        let result = indexes_to_algebraic_move(55, 63, true, PieceType::Rook);
+
+        assert_eq!(result, Some("h7h8r".to_string()));
     }
 }

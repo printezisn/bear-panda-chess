@@ -251,7 +251,11 @@ impl FenState {
         if self.en_passant_index == 0 {
             notation.push('-');
         } else {
-            notation.extend(index_to_algebraic_position(self.en_passant_index).unwrap());
+            notation.push_str(
+                index_to_algebraic_position(self.en_passant_index)
+                    .unwrap()
+                    .as_str(),
+            );
         }
 
         // Renders the half move clock

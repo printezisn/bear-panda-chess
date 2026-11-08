@@ -46,6 +46,8 @@ pub struct State {
     en_passant_index: u8,
     half_move_clock: u16,
     full_move_number: u16,
+    white_piece_points: u8,
+    black_piece_points: u8,
 }
 
 impl State {
@@ -62,6 +64,8 @@ impl State {
             en_passant_index: 0,
             half_move_clock: 0,
             full_move_number: 0,
+            white_piece_points: 0,
+            black_piece_points: 0,
         }
     }
 
@@ -95,16 +99,35 @@ impl State {
                     PieceColor::Black => {
                         state.black_occupancy_bitboard =
                             state.black_occupancy_bitboard.set(bit_index as u8);
+                        state.black_piece_points += state.squares[bit_index].points();
                     }
                     PieceColor::White => {
                         state.white_occupancy_bitboard =
                             state.white_occupancy_bitboard.set(bit_index as u8);
+                        state.white_piece_points += state.squares[bit_index].points();
                     }
                 }
             }
         }
 
         Ok(state)
+    }
+
+    /// Evaluates the current state and returns the points, based on a specific player's side
+    pub fn evaluate(&self, white_side: bool) -> i16 {
+        let white_side_points: i16 = i16::from(self.white_piece_points);
+        let black_side_points: i16 = i16::from(self.black_piece_points);
+
+        if white_side {
+            white_side_points - black_side_points
+        } else {
+            black_side_points - white_side_points
+        }
+    }
+
+    /// Indicates if the current player is the white
+    pub fn white_playing(&self) -> bool {
+        self.white_playing
     }
 
     /// Converts the state to fen notation
@@ -326,6 +349,17 @@ impl State {
             self.unset_piece(previous_piece_square, previous_piece);
         }
 
+        // Updates the piece points of each player
+        if self.white_playing {
+            self.white_piece_points += dest_piece.points();
+            self.white_piece_points -= origin_piece.points();
+            self.black_piece_points -= previous_piece.points();
+        } else {
+            self.black_piece_points += dest_piece.points();
+            self.black_piece_points -= origin_piece.points();
+            self.white_piece_points -= previous_piece.points();
+        }
+
         // Moves the new piece
         self.move_piece(origin_square, dest_square, origin_piece, dest_piece);
 
@@ -430,6 +464,23 @@ impl State {
         !self.are_squares_attacked(self.white_playing, self.piece_bitboard[piece.index()])
     }
 
+    /// Indicates if the current player's king is attacked or not
+    pub fn is_king_attacked(&self) -> bool {
+        let piece = Piece::from_piece_type(PieceType::King, self.white_playing);
+        self.are_squares_attacked(!self.white_playing, self.piece_bitboard[piece.index()])
+    }
+
+    /// Indicates if the current state represents a stalemate
+    pub fn is_stalemate(&self) -> bool {
+        if self.half_move_clock >= 50 {
+            return true;
+        }
+
+        // TODO: Check for threefold repetition
+
+        false
+    }
+
     /// Unapply the last applied move
     pub fn unapply_move(&mut self, move_application: MoveApplication) {
         // Return the moved pieces to their previous positions
@@ -444,6 +495,17 @@ impl State {
                 move_application.previous_piece_square,
                 move_application.previous_piece,
             );
+        }
+
+        // Updates the piece points of each player
+        if self.white_playing {
+            self.black_piece_points += move_application.origin_piece.points();
+            self.black_piece_points -= move_application.dest_piece.points();
+            self.white_piece_points += move_application.previous_piece.points();
+        } else {
+            self.white_piece_points += move_application.origin_piece.points();
+            self.white_piece_points -= move_application.dest_piece.points();
+            self.black_piece_points += move_application.previous_piece.points();
         }
 
         // In case of castling, return the rook to its original position
@@ -1297,6 +1359,8 @@ mod tests {
         assert_eq!(state.full_move_number, 1);
         assert_eq!(state.allowed_castles, 15);
         assert!(state.white_playing);
+        assert_eq!(state.white_piece_points, 39);
+        assert_eq!(state.black_piece_points, 39);
 
         // White: e2 --> e4
         state.apply_move(Move::new(12, 28, MoveType::DoublePawnPush));
@@ -1306,6 +1370,8 @@ mod tests {
         assert_eq!(state.full_move_number, 1);
         assert_eq!(state.allowed_castles, 15);
         assert!(!state.white_playing);
+        assert_eq!(state.white_piece_points, 39);
+        assert_eq!(state.black_piece_points, 39);
 
         // Black: e7 --> e5
         state.apply_move(Move::new(52, 36, MoveType::DoublePawnPush));
@@ -1315,6 +1381,8 @@ mod tests {
         assert_eq!(state.full_move_number, 2);
         assert_eq!(state.allowed_castles, 15);
         assert!(state.white_playing);
+        assert_eq!(state.white_piece_points, 39);
+        assert_eq!(state.black_piece_points, 39);
 
         // White: f2 --> f4
         state.apply_move(Move::new(13, 29, MoveType::DoublePawnPush));
@@ -1324,6 +1392,8 @@ mod tests {
         assert_eq!(state.full_move_number, 2);
         assert_eq!(state.allowed_castles, 15);
         assert!(!state.white_playing);
+        assert_eq!(state.white_piece_points, 39);
+        assert_eq!(state.black_piece_points, 39);
 
         // Black: e5 --> f4
         state.apply_move(Move::new(36, 29, MoveType::Capture));
@@ -1333,6 +1403,8 @@ mod tests {
         assert_eq!(state.full_move_number, 3);
         assert_eq!(state.allowed_castles, 15);
         assert!(state.white_playing);
+        assert_eq!(state.white_piece_points, 38);
+        assert_eq!(state.black_piece_points, 39);
 
         // White: g2 --> g4
         state.apply_move(Move::new(14, 30, MoveType::DoublePawnPush));
@@ -1342,6 +1414,8 @@ mod tests {
         assert_eq!(state.full_move_number, 3);
         assert_eq!(state.allowed_castles, 15);
         assert!(!state.white_playing);
+        assert_eq!(state.white_piece_points, 38);
+        assert_eq!(state.black_piece_points, 39);
 
         // Black: f4 --> g3
         state.apply_move(Move::new(29, 22, MoveType::EnPassantCapture));
@@ -1351,6 +1425,8 @@ mod tests {
         assert_eq!(state.full_move_number, 4);
         assert_eq!(state.allowed_castles, 15);
         assert!(state.white_playing);
+        assert_eq!(state.white_piece_points, 37);
+        assert_eq!(state.black_piece_points, 39);
 
         // White: g1 --> f3
         state.apply_move(Move::new(6, 21, MoveType::QuietMove));
@@ -1360,6 +1436,8 @@ mod tests {
         assert_eq!(state.full_move_number, 4);
         assert_eq!(state.allowed_castles, 15);
         assert!(!state.white_playing);
+        assert_eq!(state.white_piece_points, 37);
+        assert_eq!(state.black_piece_points, 39);
 
         // Black: g3 --> g2
         state.apply_move(Move::new(22, 14, MoveType::QuietMove));
@@ -1369,6 +1447,8 @@ mod tests {
         assert_eq!(state.full_move_number, 5);
         assert_eq!(state.allowed_castles, 15);
         assert!(state.white_playing);
+        assert_eq!(state.white_piece_points, 37);
+        assert_eq!(state.black_piece_points, 39);
 
         // White: f1 --> d3
         state.apply_move(Move::new(5, 19, MoveType::QuietMove));
@@ -1378,6 +1458,8 @@ mod tests {
         assert_eq!(state.full_move_number, 5);
         assert_eq!(state.allowed_castles, 15);
         assert!(!state.white_playing);
+        assert_eq!(state.white_piece_points, 37);
+        assert_eq!(state.black_piece_points, 39);
 
         // Checkpoint
         let current_fen = state.get_fen_notation();
@@ -1391,10 +1473,14 @@ mod tests {
         assert_eq!(state.full_move_number, 6);
         assert_eq!(state.allowed_castles, 14);
         assert!(state.white_playing);
+        assert_eq!(state.white_piece_points, 32);
+        assert_eq!(state.black_piece_points, 47);
 
         // Unapply move
         state.unapply_move(move_application);
         assert_eq!(state.get_fen_notation(), current_fen);
+        assert_eq!(state.white_piece_points, 37);
+        assert_eq!(state.black_piece_points, 39);
 
         // Black: g2 --> h1
         state.apply_move(Move::new(14, 7, MoveType::CaptureAndPromotionToQueen));
@@ -1404,6 +1490,8 @@ mod tests {
         assert_eq!(state.full_move_number, 6);
         assert_eq!(state.allowed_castles, 14);
         assert!(state.white_playing);
+        assert_eq!(state.white_piece_points, 32);
+        assert_eq!(state.black_piece_points, 47);
 
         assert_eq!(
             state.get_fen_notation(),
@@ -1597,5 +1685,19 @@ mod tests {
         state.apply_move(Move::new(28, 19, MoveType::QuietMove));
 
         assert!(!state.is_legal());
+    }
+
+    #[test]
+    fn test_is_king_attacked_false() {
+        let state = State::from_fen_notation("4k3/8/8/3r4/8/8/8/4K3 w - - 0 1").unwrap();
+
+        assert!(!state.is_king_attacked());
+    }
+
+    #[test]
+    fn test_is_king_attacked_true() {
+        let state = State::from_fen_notation("4k3/8/8/4r3/8/8/8/4K3 w - - 0 1").unwrap();
+
+        assert!(state.is_king_attacked());
     }
 }

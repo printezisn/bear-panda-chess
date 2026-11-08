@@ -81,6 +81,17 @@ impl Piece {
         }
     }
 
+    /// The points of the piece
+    pub fn points(self) -> u8 {
+        match self {
+            Self::WhiteRook | Self::BlackRook => 5,
+            Self::WhiteKnight | Self::BlackKnight | Self::WhiteBishop | Self::BlackBishop => 3,
+            Self::WhiteQueen | Self::BlackQueen => 9,
+            Self::WhitePawn | Self::BlackPawn => 1,
+            _ => 0,
+        }
+    }
+
     /// Returns a piece based on a type and the current player
     pub fn from_piece_type(piece_type: PieceType, white_playing: bool) -> Self {
         if white_playing {
