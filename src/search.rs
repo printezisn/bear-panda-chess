@@ -137,10 +137,21 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
             .collect::<Vec<String>>()
             .join(" ");
 
-        println!(
-            "info depth {depth} score {score} nodes {} time {:?} nps {} pv {}",
-            internal_state.nodes_searched, elapsed, nps, pv
-        );
+        if score >= CHECKMATE_SCORE - 1000 || score <= -CHECKMATE_SCORE + 1000 {
+            println!(
+                "info depth {depth} score mate {} nodes {} time {:?} nps {} pv {}",
+                (internal_state.pv_len[0] + 1) / 2,
+                internal_state.nodes_searched,
+                elapsed,
+                nps,
+                pv
+            );
+        } else {
+            println!(
+                "info depth {depth} score cp {score} nodes {} time {:?} nps {} pv {}",
+                internal_state.nodes_searched, elapsed, nps, pv
+            );
+        }
 
         best_move = internal_state.pv[0];
     }
