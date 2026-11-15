@@ -1,3 +1,5 @@
+use crate::chessboard::notation::indexes_to_algebraic_move;
+
 use super::chessboard::piece_move::Move;
 use super::chessboard::piece_move::MoveType;
 use super::chessboard::state::State;
@@ -10,6 +12,8 @@ const BUDGETED_MOVE_TIME: u64 = 30_000;
 const MIN_SEARCH_BOUND: i16 = -31_000;
 const MAX_SEARCH_BOUND: i16 = 31_000;
 const CHECKMATE_SCORE: i16 = 25_000;
+const MAX_DEPTH: usize = 128;
+const MAX_PV_LEN: usize = (MAX_DEPTH + 1) * (MAX_DEPTH + 1);
 
 /// Configuration for the search operation
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -28,7 +32,8 @@ struct SearchInternalState {
     pub max_time: u64,
     pub nodes_searched: u64,
     pub timer: Instant,
-    pub best_move: Move,
+    pub pv: [Move; MAX_PV_LEN],
+    pub pv_len: [usize; MAX_DEPTH],
 }
 
 impl SearchInternalState {
@@ -41,7 +46,12 @@ impl SearchInternalState {
 pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -> Option<Move> {
     // To keep things simple, it sets a max depth even if search is infinite. It's high enough
     // and makes it look like it's infinite.
-    let max_depth = if config.infinite { 255 } else { config.depth };
+    let max_depth = if config.infinite || config.depth > MAX_DEPTH as u8 {
+        MAX_DEPTH as u8
+    } else {
+        config.depth
+    };
+
     let max_time = if config.movetime > 0 {
         // If a specific move time is provided, it uses that
         config.movetime
@@ -74,7 +84,8 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
         max_time,
         nodes_searched: 0,
         timer: Instant::now(),
-        best_move: Move::empty(),
+        pv: [Move::empty(); MAX_PV_LEN],
+        pv_len: [0; MAX_DEPTH],
     };
 
     // Uses iterative deepening to find the best move per depth.
@@ -110,12 +121,28 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
             (u128::from(internal_state.nodes_searched) / depth_timer.elapsed().as_millis()) * 1000
         };
 
+        let pv = internal_state
+            .pv
+            .iter()
+            .take(internal_state.pv_len[0])
+            .map(|player_move| {
+                indexes_to_algebraic_move(
+                    player_move.origin_square(),
+                    player_move.destination_square(),
+                    player_move.is_promotion(),
+                    player_move.promotion_piece_type(),
+                )
+                .unwrap()
+            })
+            .collect::<Vec<String>>()
+            .join(" ");
+
         println!(
-            "info depth {depth} score {score} nodes {} time {:?} nps {}",
-            internal_state.nodes_searched, elapsed, nps
+            "info depth {depth} score {score} nodes {} time {:?} nps {} pv {}",
+            internal_state.nodes_searched, elapsed, nps, pv
         );
 
-        best_move = internal_state.best_move;
+        best_move = internal_state.pv[0];
     }
 
     if best_move == Move::empty() {
@@ -134,6 +161,8 @@ fn search_internal(
     a: i16,
     b: i16,
 ) -> (i16, bool) {
+    internal_state.pv_len[depth as usize] = 0;
+
     // Every 4096 nodes, we check if there is a command to stop or time limit has been reached.
     // In that case, the whole search process ends and returns the best move
     // already discovered
@@ -203,14 +232,20 @@ fn search_internal(
 
         if -score > value {
             value = -score;
-
-            if depth == 0 {
-                internal_state.best_move = moves[i];
-            }
         }
 
         if value > new_a {
             new_a = value;
+
+            // Calculates the principal variation for the current depth
+            let pv_index = depth as usize * MAX_DEPTH;
+            let pv_index_next = (depth + 1) as usize * MAX_DEPTH;
+
+            internal_state.pv[pv_index] = moves[i];
+            internal_state.pv_len[depth as usize] = internal_state.pv_len[(depth + 1) as usize] + 1;
+            for j in 0..internal_state.pv_len[(depth + 1) as usize] {
+                internal_state.pv[pv_index + 1 + j] = internal_state.pv[pv_index_next + j];
+            }
         }
 
         if new_a >= b {
