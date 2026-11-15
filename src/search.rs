@@ -34,6 +34,8 @@ struct SearchInternalState {
     pub timer: Instant,
     pub pv: [Move; MAX_PV_LEN],
     pub pv_len: [usize; MAX_DEPTH],
+    pub last_pv: [Move; MAX_DEPTH],
+    pub last_pv_len: usize,
 }
 
 impl SearchInternalState {
@@ -86,6 +88,8 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
         timer: Instant::now(),
         pv: [Move::empty(); MAX_PV_LEN],
         pv_len: [0; MAX_DEPTH],
+        last_pv: [Move::empty(); MAX_DEPTH],
+        last_pv_len: 0,
     };
 
     // Uses iterative deepening to find the best move per depth.
@@ -116,8 +120,14 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
             (u128::from(internal_state.nodes_searched) * 1000) / elapsed.as_millis()
         };
 
-        let pv = internal_state
-            .pv
+        // Keeps the last pv
+        for i in 0..internal_state.pv_len[0] {
+            internal_state.last_pv[i] = internal_state.pv[i];
+        }
+        internal_state.last_pv_len = internal_state.pv_len[0];
+
+        let pv_str = internal_state
+            .last_pv
             .iter()
             .take(internal_state.pv_len[0])
             .map(|player_move| {
@@ -139,7 +149,7 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
                 internal_state.nodes_searched,
                 elapsed.as_millis(),
                 nps,
-                pv
+                pv_str
             );
         } else if score <= -CHECKMATE_SCORE + 1000 {
             println!(
@@ -148,7 +158,7 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
                 internal_state.nodes_searched,
                 elapsed.as_millis(),
                 nps,
-                pv
+                pv_str
             );
         } else {
             println!(
@@ -157,7 +167,7 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
                 internal_state.nodes_searched,
                 elapsed.as_millis(),
                 nps,
-                pv
+                pv_str
             );
         }
 
@@ -218,7 +228,15 @@ fn search_internal(
     let mut best_move_lookup = true;
 
     // Scores the provided moves
-    score_moves(state, &moves, total_moves, &mut move_scores);
+    score_moves(
+        state,
+        &moves,
+        total_moves,
+        &mut move_scores,
+        depth as usize,
+        &internal_state.last_pv,
+        internal_state.last_pv_len,
+    );
 
     for i in 0..total_moves {
         // Switch the current move with the one with the best score. This helps
@@ -307,9 +325,14 @@ fn score_moves(
     moves: &[Move; 256],
     total_moves: usize,
     move_scores: &mut [i16; 256],
+    depth: usize,
+    last_pv: &[Move; MAX_DEPTH],
+    last_pv_len: usize,
 ) {
     for (i, player_move) in moves.iter().take(total_moves).enumerate() {
-        move_scores[i] = if player_move.is_capture() && player_move.is_promotion() {
+        move_scores[i] = if depth < last_pv_len && *player_move == last_pv[depth] {
+            i16::MIN
+        } else if player_move.is_capture() && player_move.is_promotion() {
             -30 - i16::from(player_move.promotion_piece_type().points())
         } else if player_move.move_type() == MoveType::EnPassantCapture {
             -20
