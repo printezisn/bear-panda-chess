@@ -5,6 +5,7 @@ use super::chessboard::notation::{algebraic_move_to_indexes, indexes_to_algebrai
 use super::chessboard::piece_move::Move;
 use super::chessboard::state::State;
 use super::performance::perft;
+use super::search::SearchConfig;
 use super::search::search;
 
 const INITIAL_FEN_NOTATION: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -219,10 +220,19 @@ impl UciRunner {
                 index += 1;
             }
 
-            let max_depth = if self.infinite { 255 } else { self.depth };
             let mut state = self.state.clone();
 
-            let result = search(&mut state, max_depth, stop_flag);
+            let result = search(
+                &mut state,
+                SearchConfig {
+                    wtime: self.wtime,
+                    btime: self.btime,
+                    movetime: self.movetime,
+                    depth: self.depth,
+                    infinite: self.infinite,
+                },
+                stop_flag,
+            );
             match result {
                 Some(best_move) => {
                     println!(
