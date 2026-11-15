@@ -533,38 +533,40 @@ impl State {
     }
 
     // Calculates the valid moves for the current state in the chessboard
-    pub fn calculate_moves(&self, moves: &mut [Move; 256]) -> usize {
+    pub fn calculate_moves(&self, moves: &mut [Move; 256], only_captures: bool) -> usize {
         let mut total_moves: usize = 0;
 
         // Calculates leaper attacks for knights
-        self.calculate_leaper_attacks(moves, &mut total_moves, PieceType::Knight);
+        self.calculate_leaper_attacks(moves, &mut total_moves, PieceType::Knight, only_captures);
 
         // Calculates leaper attacks for kings
-        self.calculate_leaper_attacks(moves, &mut total_moves, PieceType::King);
+        self.calculate_leaper_attacks(moves, &mut total_moves, PieceType::King, only_captures);
 
         // Calculates leaper attacks for pawns
         self.calculate_leaper_attacks_for_pawns(moves, &mut total_moves);
 
         // Calculates sliding attacks for rooks
-        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Rook);
+        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Rook, only_captures);
 
         // Calculates sliding attacks for bishops
-        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Bishop);
+        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Bishop, only_captures);
 
         // Calculates sliding attacks for queens
-        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Queen);
-
-        // Calculates the available single push moves for pawns
-        self.calculate_pawn_single_moves(moves, &mut total_moves);
-
-        // Calculates the available double push moves for pawns
-        self.calculate_pawn_double_moves(moves, &mut total_moves);
+        self.calculate_sliding_attacks(moves, &mut total_moves, PieceType::Queen, only_captures);
 
         // Calculates the en passant moves
         self.calculate_en_passant_moves(moves, &mut total_moves);
 
-        // Calculates the available castling moves
-        self.calculate_castling_moves(moves, &mut total_moves);
+        if !only_captures {
+            // Calculates the available single push moves for pawns
+            self.calculate_pawn_single_moves(moves, &mut total_moves);
+
+            // Calculates the available double push moves for pawns
+            self.calculate_pawn_double_moves(moves, &mut total_moves);
+
+            // Calculates the available castling moves
+            self.calculate_castling_moves(moves, &mut total_moves);
+        }
 
         total_moves
     }
@@ -789,6 +791,7 @@ impl State {
         moves: &mut [Move; 256],
         total_moves: &mut usize,
         piece_type: PieceType,
+        only_captures: bool,
     ) {
         let piece = Piece::from_piece_type(piece_type, self.white_playing);
         let mut piece_bitboard = self.piece_bitboard[piece.index()];
@@ -802,7 +805,11 @@ impl State {
             PieceType::Knight => &KNIGHT_ATTACKS,
             _ => &KING_ATTACKS,
         };
-        let mask = occupancy_bitboard.not();
+        let mask = if only_captures {
+            opposite_occupancy_bitboard
+        } else {
+            occupancy_bitboard.not()
+        };
 
         while let Some(origin_index) = piece_bitboard.least_significant_set_bit() {
             let mut attacks = attack_bitboards[origin_index as usize].and(mask);
@@ -897,6 +904,7 @@ impl State {
         moves: &mut [Move; 256],
         total_moves: &mut usize,
         piece_type: PieceType,
+        only_captures: bool,
     ) {
         let piece = Piece::from_piece_type(piece_type, self.white_playing);
         let mut piece_bitboard = self.piece_bitboard[piece.index()];
@@ -907,7 +915,11 @@ impl State {
             (self.black_occupancy_bitboard, self.white_occupancy_bitboard)
         };
 
-        let mask = occupancy_bitboard.not();
+        let mask = if only_captures {
+            opposite_occupancy_bitboard
+        } else {
+            occupancy_bitboard.not()
+        };
 
         while let Some(origin_index) = piece_bitboard.least_significant_set_bit() {
             let mut attacks = match piece_type {
@@ -950,7 +962,7 @@ mod tests {
     fn test_rook_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -971,7 +983,7 @@ mod tests {
     fn test_king_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -994,7 +1006,7 @@ mod tests {
     fn test_queen_available_moves() {
         let state = State::from_fen_notation("q3k2r/8/8/8/8/8/8/R3K2R b KQq - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -1018,7 +1030,7 @@ mod tests {
         )
         .unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_rook_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -1039,7 +1051,7 @@ mod tests {
     fn test_white_promotion_available_moves() {
         let state = State::from_fen_notation("1k6/P6k/8/8/8/8/8/K7 w - - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_promotions = 0;
 
@@ -1060,7 +1072,7 @@ mod tests {
     fn test_black_promotion_available_moves() {
         let state = State::from_fen_notation("k7/8/8/8/8/8/p7/1N5K b - - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_promotions = 0;
 
@@ -1084,7 +1096,7 @@ mod tests {
         )
         .unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -1110,7 +1122,7 @@ mod tests {
         )
         .unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -1136,7 +1148,7 @@ mod tests {
         )
         .unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -1162,7 +1174,7 @@ mod tests {
         )
         .unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -1185,7 +1197,7 @@ mod tests {
     fn test_white_pawn_en_passant_available_moves() {
         let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -1208,7 +1220,7 @@ mod tests {
     fn test_black_pawn_en_passant_available_moves() {
         let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 b - e4 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
         let mut total_tracked_captures = 0;
 
@@ -1231,7 +1243,7 @@ mod tests {
     fn test_white_castling_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
 
         for player_move in moves.iter_mut().take(total_moves) {
@@ -1250,7 +1262,7 @@ mod tests {
     fn test_black_castling_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
 
         for player_move in moves.iter_mut().take(total_moves) {
@@ -1271,7 +1283,7 @@ mod tests {
             State::from_fen_notation("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
                 .unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
 
         assert_eq!(total_moves, 20);
     }
@@ -1280,7 +1292,7 @@ mod tests {
     fn test_position_with_castling_total_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
 
         assert_eq!(total_moves, 26);
     }
@@ -1289,7 +1301,7 @@ mod tests {
     fn test_position_with_promotions_total_moves() {
         let state = State::from_fen_notation("8/P6k/8/8/8/8/8/K7 w - - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
 
         assert_eq!(total_moves, 7);
     }
@@ -1298,7 +1310,7 @@ mod tests {
     fn test_position_with_en_passant_total_moves() {
         let state = State::from_fen_notation("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
 
         assert_eq!(total_moves, 7);
     }
@@ -1307,7 +1319,7 @@ mod tests {
     fn test_blocked_white_castling_available_moves() {
         let state = State::from_fen_notation("r3kq1r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
 
         for player_move in moves.iter_mut().take(total_moves) {
@@ -1326,7 +1338,7 @@ mod tests {
     fn test_blocked_black_castling_available_moves() {
         let state = State::from_fen_notation("r3k2r/8/8/8/8/8/8/R3KQ1R b KQkq - 0 1").unwrap();
         let mut moves = [Move::empty(); 256];
-        let total_moves = state.calculate_moves(&mut moves);
+        let total_moves = state.calculate_moves(&mut moves, false);
         let mut total_tracked_moves = 0;
 
         for player_move in moves.iter_mut().take(total_moves) {

@@ -147,7 +147,7 @@ impl UciRunner {
                     let (from, to, promotion_piece_type) = position.unwrap();
 
                     let mut available_moves = [Move::empty(); 256];
-                    let total_moves = self.state.calculate_moves(&mut available_moves);
+                    let total_moves = self.state.calculate_moves(&mut available_moves, false);
                     let mut found_legal_move = false;
 
                     for player_move in available_moves.iter().take(total_moves) {

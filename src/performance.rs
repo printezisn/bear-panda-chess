@@ -5,7 +5,7 @@ use std::time::Duration;
 
 fn generate_moves_recursive(state: &mut State, depth: u8) -> u128 {
     let mut moves = [Move::empty(); 256];
-    let total_moves = state.calculate_moves(&mut moves);
+    let total_moves = state.calculate_moves(&mut moves, false);
     let mut counter = 0_u128;
 
     for player_move in moves.iter().take(total_moves) {

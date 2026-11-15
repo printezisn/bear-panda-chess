@@ -208,20 +208,10 @@ fn search_internal(
         return (0, true);
     }
 
-    // If the maximum depth is reached, the search stops, evaluates the current position
-    // and returns that score. That happens because the engine can't check all the possible
-    // combinations, so it stops after a number of moves and evaluates the current state.
-    if depth >= internal_state.max_depth {
-        return (
-            maximizing_player * state.evaluate(internal_state.white_side),
-            false,
-        );
-    }
-
     // Generates the available moves
     let mut moves = [Move::empty(); 256];
     let mut move_scores = [0_i16; 256];
-    let total_moves = state.calculate_moves(&mut moves);
+    let total_moves = state.calculate_moves(&mut moves, false);
     let mut value = MIN_SEARCH_BOUND;
     let mut new_a = a;
     let mut found_legal_moves = false;
@@ -257,15 +247,27 @@ fn search_internal(
 
         found_legal_moves = true;
 
-        let (score, stop) = search_internal(
-            state,
-            internal_state,
-            stop_flag,
-            depth + 1,
-            -maximizing_player,
-            -b,
-            -new_a,
-        );
+        let (score, stop) = if depth == internal_state.max_depth - 1 {
+            evaluate_captures(
+                state,
+                internal_state,
+                stop_flag,
+                depth + 1,
+                -maximizing_player,
+                -b,
+                -new_a,
+            )
+        } else {
+            search_internal(
+                state,
+                internal_state,
+                stop_flag,
+                depth + 1,
+                -maximizing_player,
+                -b,
+                -new_a,
+            )
+        };
 
         state.unapply_move(move_application);
 
@@ -314,6 +316,93 @@ fn search_internal(
         }
 
         return (0, false);
+    }
+
+    (value, false)
+}
+
+/// Evaluates only captures (quiescence)
+fn evaluate_captures(
+    state: &mut State,
+    internal_state: &mut SearchInternalState,
+    stop_flag: &AtomicBool,
+    depth: u8,
+    maximizing_player: i16,
+    a: i16,
+    b: i16,
+) -> (i16, bool) {
+    // Every 4096 nodes, we check if there is a command to stop or time limit has been reached.
+    // In that case, the whole search process ends and returns the best move
+    // already discovered
+    internal_state.nodes_searched += 1;
+    if internal_state.nodes_searched % 4096 == 0
+        && (stop_flag.load(Ordering::Relaxed) || internal_state.time_passed())
+    {
+        return (0, true);
+    }
+
+    let mut value = maximizing_player * state.evaluate(internal_state.white_side);
+    let mut new_a = if value > a { value } else { a };
+
+    if new_a >= b {
+        return (value, false);
+    }
+
+    // Generates the available moves
+    let mut moves = [Move::empty(); 256];
+    let mut move_scores = [0_i16; 256];
+    let total_moves = state.calculate_moves(&mut moves, true);
+
+    // Scores the provided moves
+    score_moves(
+        state,
+        &moves,
+        total_moves,
+        &mut move_scores,
+        depth as usize,
+        &internal_state.last_pv,
+        internal_state.last_pv_len,
+    );
+
+    for i in 0..total_moves {
+        // Switch the current move with the one with the best score. This helps
+        // prune unnecessary moves early on.
+        switch_with_best_move(&mut moves, total_moves, &mut move_scores, i);
+
+        // Pseudolegal move check
+        let move_application = state.apply_move(moves[i]);
+        if !state.is_legal() {
+            state.unapply_move(move_application);
+            continue;
+        }
+
+        let (score, stop) = evaluate_captures(
+            state,
+            internal_state,
+            stop_flag,
+            depth + 1,
+            -maximizing_player,
+            -b,
+            -new_a,
+        );
+
+        state.unapply_move(move_application);
+
+        if stop {
+            return (0, true);
+        }
+
+        if -score > value {
+            value = -score;
+        }
+
+        if value > new_a {
+            new_a = value;
+        }
+
+        if new_a >= b {
+            break;
+        }
     }
 
     (value, false)
