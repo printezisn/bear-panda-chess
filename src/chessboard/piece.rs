@@ -10,6 +10,19 @@ pub enum PieceType {
     Pawn,
 }
 
+impl PieceType {
+    /// The points of the piece type
+    pub fn points(self) -> u8 {
+        match self {
+            Self::Rook => 5,
+            Self::Knight | Self::Bishop => 3,
+            Self::Queen => 9,
+            Self::Pawn => 1,
+            Self::King => 0,
+        }
+    }
+}
+
 /// Represents the piece color
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -83,13 +96,11 @@ impl Piece {
 
     /// The points of the piece
     pub fn points(self) -> u8 {
-        match self {
-            Self::WhiteRook | Self::BlackRook => 5,
-            Self::WhiteKnight | Self::BlackKnight | Self::WhiteBishop | Self::BlackBishop => 3,
-            Self::WhiteQueen | Self::BlackQueen => 9,
-            Self::WhitePawn | Self::BlackPawn => 1,
-            _ => 0,
+        if self == Piece::Empty {
+            return 0;
         }
+
+        self.piece_type().points()
     }
 
     /// Returns a piece based on a type and the current player

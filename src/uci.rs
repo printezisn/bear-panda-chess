@@ -1,5 +1,4 @@
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 
 use super::chessboard::notation::{algebraic_move_to_indexes, indexes_to_algebraic_move};
 use super::chessboard::piece_move::Move;
@@ -179,7 +178,6 @@ impl UciRunner {
             let mut index = 1;
 
             self.reset_params();
-            stop_flag.store(false, Ordering::Relaxed);
 
             while index < line_parts.len() {
                 match line_parts[index] {

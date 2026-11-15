@@ -113,6 +113,11 @@ impl State {
         Ok(state)
     }
 
+    /// Returns the piece at a certain square
+    pub fn square(&self, i: usize) -> Piece {
+        self.squares[i]
+    }
+
     /// Evaluates the current state and returns the points, based on a specific player's side
     pub fn evaluate(&self, white_side: bool) -> i16 {
         let white_side_points: i16 = i16::from(self.white_piece_points);

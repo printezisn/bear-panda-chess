@@ -1,11 +1,12 @@
 use super::chessboard::piece_move::Move;
+use super::chessboard::piece_move::MoveType;
 use super::chessboard::state::State;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-const BUDGETED_MOVE_TIME: u64 = 30;
+const BUDGETED_MOVE_TIME: u64 = 30_000;
 const MIN_SEARCH_BOUND: i16 = -31_000;
 const MAX_SEARCH_BOUND: i16 = 31_000;
 const CHECKMATE_SCORE: i16 = 25_000;
@@ -25,53 +26,103 @@ struct SearchInternalState {
     pub white_side: bool,
     pub max_depth: u8,
     pub max_time: u64,
-    pub nodes_searched: u16,
-    pub initial_time: Instant,
+    pub nodes_searched: u64,
+    pub timer: Instant,
     pub best_move: Move,
+}
+
+impl SearchInternalState {
+    pub fn time_passed(&self) -> bool {
+        self.timer.elapsed().as_millis() > u128::from(self.max_time)
+    }
 }
 
 /// Searches for the best move in a specific state
 pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -> Option<Move> {
+    // To keep things simple, it sets a max depth even if search is infinite. It's high enough
+    // and makes it look like it's infinite.
     let max_depth = if config.infinite { 255 } else { config.depth };
     let max_time = if config.movetime > 0 {
+        // If a specific move time is provided, it uses that
         config.movetime
-    } else if state.white_playing() && config.wtime > 0 && config.wtime < BUDGETED_MOVE_TIME {
-        config.wtime - 1
-    } else if !state.white_playing() && config.btime > 0 && config.btime < BUDGETED_MOVE_TIME {
-        config.btime - 1
     } else {
-        BUDGETED_MOVE_TIME
+        let remaining_time = if state.white_playing() {
+            config.wtime
+        } else {
+            config.btime
+        };
+
+        let portion = remaining_time / 20;
+
+        // Otherwise, it checks the remaining time for the player and uses the 5% of that
+        if config.infinite || remaining_time == 0 {
+            u64::MAX // If the search is infinite, the max time is high enough to represent that
+        } else if portion > BUDGETED_MOVE_TIME {
+            // If the portion if higher than a certain limit, it's capped to that limit
+            BUDGETED_MOVE_TIME
+        } else if portion == 0 {
+            1 // 1 millisecond is the absolute minimum
+        } else {
+            portion
+        }
     };
 
+    let mut best_move = Move::empty();
     let mut internal_state = SearchInternalState {
         white_side: state.white_playing(),
         max_depth: 0,
         max_time,
         nodes_searched: 0,
-        initial_time: Instant::now(),
+        timer: Instant::now(),
         best_move: Move::empty(),
     };
 
+    // Uses iterative deepening to find the best move per depth.
+    // If the search operations is stopped, it returns the best move already found.
     for depth in 1..=max_depth {
+        internal_state.nodes_searched = 0;
         internal_state.max_depth = depth;
-        internal_state.best_move = Move::empty();
 
-        let (_, _) = search_internal(
+        let depth_timer = Instant::now();
+
+        // The internal search operation using negamax
+        let (score, stop) = search_internal(
             state,
             &mut internal_state,
             stop_flag,
             0,
-            i16::from(state.white_playing()),
+            1,
             MIN_SEARCH_BOUND,
             MAX_SEARCH_BOUND,
         );
+
+        // If the search operation is stopped or the time limit has been reached, it
+        // returns the best move already found
+        if stop || internal_state.time_passed() {
+            break;
+        }
+
+        // Debugging info to evaluate performance and credibility
+        let elapsed = depth_timer.elapsed();
+        let nps = if elapsed.as_millis() == 0 {
+            0_u128
+        } else {
+            (u128::from(internal_state.nodes_searched) / depth_timer.elapsed().as_millis()) * 1000
+        };
+
+        println!(
+            "info depth {depth} score {score} nodes {} time {:?} nps {}",
+            internal_state.nodes_searched, elapsed, nps
+        );
+
+        best_move = internal_state.best_move;
     }
 
-    if internal_state.best_move == Move::empty() {
+    if best_move == Move::empty() {
         return None;
     }
 
-    Some(internal_state.best_move)
+    Some(best_move)
 }
 
 fn search_internal(
@@ -83,17 +134,14 @@ fn search_internal(
     a: i16,
     b: i16,
 ) -> (i16, bool) {
-    // Every 4096 nodes, we check if there is a command to stop.
+    // Every 4096 nodes, we check if there is a command to stop or time limit has been reached.
     // In that case, the whole search process ends and returns the best move
     // already discovered
     internal_state.nodes_searched += 1;
-    if internal_state.nodes_searched == 4096 {
-        internal_state.nodes_searched = 0;
-        if stop_flag.load(Ordering::Relaxed)
-            || internal_state.initial_time.elapsed().as_secs() >= internal_state.max_time
-        {
-            return (0, true);
-        }
+    if internal_state.nodes_searched % 4096 == 0
+        && (stop_flag.load(Ordering::Relaxed) || internal_state.time_passed())
+    {
+        return (0, true);
     }
 
     // If the maximum depth is reached, the search stops, evaluates the current position
@@ -108,14 +156,28 @@ fn search_internal(
 
     // Generates the available moves
     let mut moves = [Move::empty(); 256];
+    let mut move_scores = [0_i16; 256];
     let total_moves = state.calculate_moves(&mut moves);
     let mut value = MIN_SEARCH_BOUND;
     let mut new_a = a;
     let mut found_legal_moves = false;
+    let mut best_move_lookup = true;
 
-    for player_move in moves.iter().take(total_moves) {
+    // Scores the provided moves
+    score_moves(state, &moves, total_moves, &mut move_scores);
+
+    for i in 0..total_moves {
+        // Switch the current move with the one with the best score. This helps
+        // prune unnecessary moves early on.
+        if best_move_lookup {
+            switch_with_best_move(&mut moves, total_moves, &mut move_scores, i);
+            if move_scores[i] == i16::MAX {
+                best_move_lookup = false;
+            }
+        }
+
         // Pseudolegal move check
-        let move_application = state.apply_move(*player_move);
+        let move_application = state.apply_move(moves[i]);
         if !state.is_legal() {
             state.unapply_move(move_application);
             continue;
@@ -143,7 +205,7 @@ fn search_internal(
             value = -score;
 
             if depth == 0 {
-                internal_state.best_move = *player_move;
+                internal_state.best_move = moves[i];
             }
         }
 
@@ -156,6 +218,8 @@ fn search_internal(
         }
     }
 
+    // If no valid moves are found, it means that the current position
+    // is an end game (either stalemate or checkmate)
     if !found_legal_moves {
         if state.is_king_attacked() {
             if state.white_playing() == internal_state.white_side {
@@ -175,4 +239,50 @@ fn search_internal(
     }
 
     (value, false)
+}
+
+/// Scores the provided moves
+fn score_moves(
+    state: &State,
+    moves: &[Move; 256],
+    total_moves: usize,
+    move_scores: &mut [i16; 256],
+) {
+    for (i, player_move) in moves.iter().take(total_moves).enumerate() {
+        move_scores[i] = if player_move.is_capture() && player_move.is_promotion() {
+            -30 - i16::from(player_move.promotion_piece_type().points())
+        } else if player_move.move_type() == MoveType::EnPassantCapture {
+            -20
+        } else if player_move.is_capture() {
+            -20 + (i16::from(state.square(player_move.origin_square() as usize).points())
+                - i16::from(
+                    state
+                        .square(player_move.destination_square() as usize)
+                        .points(),
+                ))
+        } else if player_move.is_promotion() {
+            -10 - i16::from(player_move.promotion_piece_type().points())
+        } else {
+            i16::MAX
+        };
+    }
+}
+
+/// Switches the current move with the best one from the rest of the array
+fn switch_with_best_move(
+    moves: &mut [Move; 256],
+    total_moves: usize,
+    move_scores: &mut [i16; 256],
+    i: usize,
+) {
+    let mut best: usize = i;
+
+    for j in (i + 1)..total_moves {
+        if move_scores[j] < move_scores[best] {
+            best = j;
+        }
+    }
+
+    moves.swap(i, best);
+    move_scores.swap(i, best);
 }
