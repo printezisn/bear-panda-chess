@@ -91,10 +91,7 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
     // Uses iterative deepening to find the best move per depth.
     // If the search operations is stopped, it returns the best move already found.
     for depth in 1..=max_depth {
-        internal_state.nodes_searched = 0;
         internal_state.max_depth = depth;
-
-        let depth_timer = Instant::now();
 
         // The internal search operation using negamax
         let (score, stop) = search_internal(
@@ -107,18 +104,16 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
             MAX_SEARCH_BOUND,
         );
 
-        // If the search operation is stopped or the time limit has been reached, it
-        // returns the best move already found
-        if stop || internal_state.time_passed() {
+        if stop {
             break;
         }
 
         // Debugging info to evaluate performance and credibility
-        let elapsed = depth_timer.elapsed();
+        let elapsed = internal_state.timer.elapsed();
         let nps = if elapsed.as_millis() == 0 {
             0_u128
         } else {
-            (u128::from(internal_state.nodes_searched) / depth_timer.elapsed().as_millis()) * 1000
+            (u128::from(internal_state.nodes_searched) * 1000) / elapsed.as_millis()
         };
 
         let pv = internal_state
@@ -137,20 +132,39 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
             .collect::<Vec<String>>()
             .join(" ");
 
-        if score >= CHECKMATE_SCORE - 1000 || score <= -CHECKMATE_SCORE + 1000 {
+        if score >= CHECKMATE_SCORE - 1000 {
             println!(
                 "info depth {depth} score mate {} nodes {} time {:?} nps {} pv {}",
-                (internal_state.pv_len[0] + 1) / 2,
+                (internal_state.pv_len[0] + 1).div_ceil(2),
                 internal_state.nodes_searched,
-                elapsed,
+                elapsed.as_millis(),
+                nps,
+                pv
+            );
+        } else if score <= -CHECKMATE_SCORE + 1000 {
+            println!(
+                "info depth {depth} score mate -{} nodes {} time {:?} nps {} pv {}",
+                internal_state.pv_len[0].div_ceil(2),
+                internal_state.nodes_searched,
+                elapsed.as_millis(),
                 nps,
                 pv
             );
         } else {
             println!(
-                "info depth {depth} score cp {score} nodes {} time {:?} nps {} pv {}",
-                internal_state.nodes_searched, elapsed, nps, pv
+                "info depth {depth} score cp {} nodes {} time {:?} nps {} pv {}",
+                score * 100,
+                internal_state.nodes_searched,
+                elapsed.as_millis(),
+                nps,
+                pv
             );
+        }
+
+        // If the search operation is stopped or the time limit has been reached, it
+        // returns the best move already found
+        if stop || internal_state.time_passed() {
+            break;
         }
 
         best_move = internal_state.pv[0];
