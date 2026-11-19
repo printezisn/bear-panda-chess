@@ -163,7 +163,7 @@ pub fn search(state: &mut State, config: SearchConfig, stop_flag: &AtomicBool) -
         } else {
             println!(
                 "info depth {depth} score cp {} nodes {} time {:?} nps {} pv {}",
-                score * 100,
+                score,
                 internal_state.nodes_searched,
                 elapsed.as_millis(),
                 nps,
