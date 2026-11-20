@@ -15,7 +15,6 @@ use super::bitboard::Bitboard;
 use super::fen::FenNotationError;
 use super::fen::FenState;
 use super::piece::Piece;
-use super::piece::PieceColor;
 use super::piece::PieceType;
 use super::piece_move::Move;
 use super::piece_move::MoveApplication;
@@ -50,10 +49,8 @@ pub struct State {
     en_passant_index: u8,
     half_move_clock: u16,
     full_move_number: u16,
-    white_piece_middle_game_points: i16,
-    black_piece_middle_game_points: i16,
-    white_piece_end_game_points: i16,
-    black_piece_end_game_points: i16,
+    middle_game_points: i16,
+    end_game_points: i16,
     game_phase: u8,
 }
 
@@ -71,10 +68,8 @@ impl State {
             en_passant_index: 0,
             half_move_clock: 0,
             full_move_number: 0,
-            white_piece_middle_game_points: 0,
-            white_piece_end_game_points: 0,
-            black_piece_middle_game_points: 0,
-            black_piece_end_game_points: 0,
+            middle_game_points: 0,
+            end_game_points: 0,
             game_phase: 0,
         }
     }
@@ -98,22 +93,19 @@ impl State {
                     continue;
                 }
 
-                let piece_index = state.squares[bit_index].index();
-                let piece_color = state.squares[bit_index].color();
+                let piece_index = state.squares[bit_index] as usize;
+                let is_white = piece_index < 6;
 
                 state.piece_bitboard[piece_index] =
                     state.piece_bitboard[piece_index].set(bit_index as u8);
 
                 state.full_occupancy_bitboard = state.full_occupancy_bitboard.set(bit_index as u8);
-                match piece_color {
-                    PieceColor::Black => {
-                        state.black_occupancy_bitboard =
-                            state.black_occupancy_bitboard.set(bit_index as u8);
-                    }
-                    PieceColor::White => {
-                        state.white_occupancy_bitboard =
-                            state.white_occupancy_bitboard.set(bit_index as u8);
-                    }
+                if is_white {
+                    state.white_occupancy_bitboard =
+                        state.white_occupancy_bitboard.set(bit_index as u8);
+                } else {
+                    state.black_occupancy_bitboard =
+                        state.black_occupancy_bitboard.set(bit_index as u8);
                 }
 
                 state.add_piece_points(state.squares[bit_index], bit_index);
@@ -129,16 +121,15 @@ impl State {
             return;
         }
 
-        let index = piece.index();
+        let index = piece as usize;
 
-        if piece.color() == PieceColor::White {
-            self.white_piece_middle_game_points += MIDDLE_GAME_PIECE_SCORES[index][square];
-            self.white_piece_end_game_points += END_GAME_PIECE_SCORES[index][square];
-            self.game_phase += GAME_PHASE_INC[index];
+        self.game_phase += GAME_PHASE_INC[index];
+        if index < 6 {
+            self.middle_game_points += MIDDLE_GAME_PIECE_SCORES[index][square];
+            self.end_game_points += END_GAME_PIECE_SCORES[index][square];
         } else {
-            self.black_piece_middle_game_points += MIDDLE_GAME_PIECE_SCORES[index][square];
-            self.black_piece_end_game_points += END_GAME_PIECE_SCORES[index][square];
-            self.game_phase += GAME_PHASE_INC[index];
+            self.middle_game_points -= MIDDLE_GAME_PIECE_SCORES[index][square];
+            self.end_game_points -= END_GAME_PIECE_SCORES[index][square];
         }
     }
 
@@ -148,16 +139,15 @@ impl State {
             return;
         }
 
-        let index = piece.index();
+        let index = piece as usize;
 
-        if piece.color() == PieceColor::White {
-            self.white_piece_middle_game_points -= MIDDLE_GAME_PIECE_SCORES[index][square];
-            self.white_piece_end_game_points -= END_GAME_PIECE_SCORES[index][square];
-            self.game_phase -= GAME_PHASE_INC[index];
+        self.game_phase -= GAME_PHASE_INC[index];
+        if index < 6 {
+            self.middle_game_points -= MIDDLE_GAME_PIECE_SCORES[index][square];
+            self.end_game_points -= END_GAME_PIECE_SCORES[index][square];
         } else {
-            self.black_piece_middle_game_points -= MIDDLE_GAME_PIECE_SCORES[index][square];
-            self.black_piece_end_game_points -= END_GAME_PIECE_SCORES[index][square];
-            self.game_phase -= GAME_PHASE_INC[index];
+            self.middle_game_points += MIDDLE_GAME_PIECE_SCORES[index][square];
+            self.end_game_points += END_GAME_PIECE_SCORES[index][square];
         }
     }
 
@@ -169,15 +159,15 @@ impl State {
     /// Evaluates the current state and returns the points, based on a specific player's side
     pub fn evaluate(&self, white_side: bool) -> i16 {
         let middle_game_score = i32::from(if white_side {
-            self.white_piece_middle_game_points - self.black_piece_middle_game_points
+            self.middle_game_points
         } else {
-            self.black_piece_middle_game_points - self.white_piece_middle_game_points
+            -self.middle_game_points
         });
 
         let end_game_score = i32::from(if white_side {
-            self.white_piece_end_game_points - self.black_piece_end_game_points
+            self.end_game_points
         } else {
-            self.black_piece_end_game_points - self.white_piece_end_game_points
+            -self.end_game_points
         });
 
         let middle_game_phase = i32::from(if self.game_phase > 24 {
@@ -244,17 +234,12 @@ impl State {
     fn are_squares_attacked(&self, white_playing: bool, squares: Bitboard) -> bool {
         let mut squares = squares;
 
-        let knights_index = Piece::from_piece_type(PieceType::Knight, white_playing).index();
-        let kings_index = Piece::from_piece_type(PieceType::King, white_playing).index();
-        let bishops_index = Piece::from_piece_type(PieceType::Bishop, white_playing).index();
-        let queens_index = Piece::from_piece_type(PieceType::Queen, white_playing).index();
-        let rooks_index = Piece::from_piece_type(PieceType::Rook, white_playing).index();
-        let pawns_index = if white_playing {
-            Piece::WhitePawn
-        } else {
-            Piece::BlackPawn
-        }
-        .index();
+        let knights_index = Piece::from_piece_type(PieceType::Knight, white_playing) as usize;
+        let kings_index = Piece::from_piece_type(PieceType::King, white_playing) as usize;
+        let bishops_index = Piece::from_piece_type(PieceType::Bishop, white_playing) as usize;
+        let queens_index = Piece::from_piece_type(PieceType::Queen, white_playing) as usize;
+        let rooks_index = Piece::from_piece_type(PieceType::Rook, white_playing) as usize;
+        let pawns_index = Piece::from_piece_type(PieceType::Pawn, white_playing) as usize;
 
         let bishops_mask = self.piece_bitboard[bishops_index].or(self.piece_bitboard[queens_index]);
         let rooks_mask = self.piece_bitboard[rooks_index].or(self.piece_bitboard[queens_index]);
@@ -328,18 +313,18 @@ impl State {
                 {
                     return false;
                 }
-            } else if piece.color() == PieceColor::White {
+            } else if (*piece as u8) < 6 {
                 if !self.white_occupancy_bitboard.is_set(square as u8)
                     || self.black_occupancy_bitboard.is_set(square as u8)
                     || !self.full_occupancy_bitboard.is_set(square as u8)
-                    || !self.piece_bitboard[piece.index()].is_set(square as u8)
+                    || !self.piece_bitboard[*piece as usize].is_set(square as u8)
                 {
                     return false;
                 }
             } else if self.white_occupancy_bitboard.is_set(square as u8)
                 || !self.black_occupancy_bitboard.is_set(square as u8)
                 || !self.full_occupancy_bitboard.is_set(square as u8)
-                || !self.piece_bitboard[piece.index()].is_set(square as u8)
+                || !self.piece_bitboard[*piece as usize].is_set(square as u8)
             {
                 return false;
             }
@@ -350,9 +335,9 @@ impl State {
 
     /// Sets a piece in a specific square
     fn set_piece(&mut self, square: u8, piece: Piece) {
-        self.piece_bitboard[piece.index()] = self.piece_bitboard[piece.index()].set(square);
+        self.piece_bitboard[piece as usize] = self.piece_bitboard[piece as usize].set(square);
         self.full_occupancy_bitboard = self.full_occupancy_bitboard.set(square);
-        if piece.color() == PieceColor::White {
+        if (piece as u8) < 6 {
             self.white_occupancy_bitboard = self.white_occupancy_bitboard.set(square);
         } else {
             self.black_occupancy_bitboard = self.black_occupancy_bitboard.set(square);
@@ -363,9 +348,9 @@ impl State {
 
     /// Unsets a piece in a specific square
     fn unset_piece(&mut self, square: u8, piece: Piece) {
-        self.piece_bitboard[piece.index()] = self.piece_bitboard[piece.index()].unset(square);
+        self.piece_bitboard[piece as usize] = self.piece_bitboard[piece as usize].unset(square);
         self.full_occupancy_bitboard = self.full_occupancy_bitboard.unset(square);
-        if piece.color() == PieceColor::White {
+        if (piece as u8) < 6 {
             self.white_occupancy_bitboard = self.white_occupancy_bitboard.unset(square);
         } else {
             self.black_occupancy_bitboard = self.black_occupancy_bitboard.unset(square);
@@ -415,13 +400,13 @@ impl State {
             self.unset_piece(previous_piece_square, previous_piece);
         }
 
+        // Moves the new piece
+        self.move_piece(origin_square, dest_square, origin_piece, dest_piece);
+
         // Updates the piece points
         self.add_piece_points(dest_piece, dest_square as usize);
         self.remove_piece_points(origin_piece, origin_square as usize);
         self.remove_piece_points(previous_piece, previous_piece_square as usize);
-
-        // Moves the new piece
-        self.move_piece(origin_square, dest_square, origin_piece, dest_piece);
 
         match move_type {
             // Moves the rook too in castling
@@ -496,7 +481,7 @@ impl State {
             let is_en_passant = Bitboard::new(1 << dest_square)
                 .shift_left()
                 .or(Bitboard::new(1 << dest_square).shift_right())
-                .and(self.piece_bitboard[opposite_piece.index()])
+                .and(self.piece_bitboard[opposite_piece as usize])
                 .value()
                 != 0;
             if is_en_passant {
@@ -533,13 +518,13 @@ impl State {
     /// at the beginning of the turn.
     pub fn is_legal(&self) -> bool {
         let piece = Piece::from_piece_type(PieceType::King, !self.white_playing);
-        !self.are_squares_attacked(self.white_playing, self.piece_bitboard[piece.index()])
+        !self.are_squares_attacked(self.white_playing, self.piece_bitboard[piece as usize])
     }
 
     /// Indicates if the current player's king is attacked or not
     pub fn is_king_attacked(&self) -> bool {
         let piece = Piece::from_piece_type(PieceType::King, self.white_playing);
-        self.are_squares_attacked(!self.white_playing, self.piece_bitboard[piece.index()])
+        self.are_squares_attacked(!self.white_playing, self.piece_bitboard[piece as usize])
     }
 
     /// Unapply the last applied move
@@ -713,7 +698,7 @@ impl State {
         let file = self.en_passant_index & 7;
 
         if self.white_playing {
-            let piece_bitboard = self.piece_bitboard[Piece::WhitePawn.index()];
+            let piece_bitboard = self.piece_bitboard[Piece::WhitePawn as usize];
 
             if file > 0 && piece_bitboard.is_set(self.en_passant_index - 9) {
                 moves[*total_moves] = Move::new(
@@ -735,7 +720,7 @@ impl State {
                 *total_moves += 1;
             }
         } else {
-            let piece_bitboard = self.piece_bitboard[Piece::BlackPawn.index()];
+            let piece_bitboard = self.piece_bitboard[Piece::BlackPawn as usize];
 
             if file < 7 && piece_bitboard.is_set(self.en_passant_index + 9) {
                 moves[*total_moves] = Move::new(
@@ -762,11 +747,11 @@ impl State {
     /// Calculates the available single push moves for pawns
     fn calculate_pawn_single_moves(&self, moves: &mut [Move; 256], total_moves: &mut usize) {
         let mut moves_bitboard = if self.white_playing {
-            self.piece_bitboard[Piece::WhitePawn.index()]
+            self.piece_bitboard[Piece::WhitePawn as usize]
                 .shift_up()
                 .and(self.full_occupancy_bitboard.not())
         } else {
-            self.piece_bitboard[Piece::BlackPawn.index()]
+            self.piece_bitboard[Piece::BlackPawn as usize]
                 .shift_down()
                 .and(self.full_occupancy_bitboard.not())
         };
@@ -835,14 +820,14 @@ impl State {
     /// Calculates the available double push moves for pawns
     fn calculate_pawn_double_moves(&self, moves: &mut [Move; 256], total_moves: &mut usize) {
         let mut moves_bitboard = if self.white_playing {
-            self.piece_bitboard[Piece::WhitePawn.index()]
+            self.piece_bitboard[Piece::WhitePawn as usize]
                 .and(RANK_1_MASK)
                 .shift_up()
                 .and(self.full_occupancy_bitboard.not())
                 .shift_up()
                 .and(self.full_occupancy_bitboard.not())
         } else {
-            self.piece_bitboard[Piece::BlackPawn.index()]
+            self.piece_bitboard[Piece::BlackPawn as usize]
                 .and(RANK_6_MASK)
                 .shift_down()
                 .and(self.full_occupancy_bitboard.not())
@@ -876,7 +861,7 @@ impl State {
         only_captures: bool,
     ) {
         let piece = Piece::from_piece_type(piece_type, self.white_playing);
-        let mut piece_bitboard = self.piece_bitboard[piece.index()];
+        let mut piece_bitboard = self.piece_bitboard[piece as usize];
         let (occupancy_bitboard, opposite_occupancy_bitboard) = if self.white_playing {
             (self.white_occupancy_bitboard, self.black_occupancy_bitboard)
         } else {
@@ -919,7 +904,7 @@ impl State {
     /// Calculates the moveset for leaper attacks for pawns
     fn calculate_leaper_attacks_for_pawns(&self, moves: &mut [Move; 256], total_moves: &mut usize) {
         let piece = Piece::from_piece_type(PieceType::Pawn, self.white_playing);
-        let mut piece_bitboard = self.piece_bitboard[piece.index()];
+        let mut piece_bitboard = self.piece_bitboard[piece as usize];
         let opposite_occupancy_bitboard = if self.white_playing {
             self.black_occupancy_bitboard
         } else {
@@ -989,7 +974,7 @@ impl State {
         only_captures: bool,
     ) {
         let piece = Piece::from_piece_type(piece_type, self.white_playing);
-        let mut piece_bitboard = self.piece_bitboard[piece.index()];
+        let mut piece_bitboard = self.piece_bitboard[piece as usize];
 
         let (occupancy_bitboard, opposite_occupancy_bitboard) = if self.white_playing {
             (self.white_occupancy_bitboard, self.black_occupancy_bitboard)

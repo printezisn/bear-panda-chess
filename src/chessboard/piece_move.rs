@@ -15,7 +15,7 @@ pub enum MoveType {
     QueenSideCastle,
     Capture,
     EnPassantCapture,
-    PromotionToKnight,
+    PromotionToKnight = 8,
     PromotionToBishop,
     PromotionToRook,
     PromotionToQueen,
@@ -23,48 +23,6 @@ pub enum MoveType {
     CaptureAndPromotionToBishop,
     CaptureAndPromotionToRook,
     CaptureAndPromotionToQueen,
-}
-
-impl MoveType {
-    /// Returns an integer representation of the move type
-    pub fn value(self) -> u16 {
-        match self {
-            Self::QuietMove => 0,
-            Self::DoublePawnPush => 1,
-            Self::KingSideCastle => 2,
-            Self::QueenSideCastle => 3,
-            Self::Capture => 4,
-            Self::EnPassantCapture => 5,
-            Self::PromotionToKnight => 8,
-            Self::PromotionToBishop => 9,
-            Self::PromotionToRook => 10,
-            Self::PromotionToQueen => 11,
-            Self::CaptureAndPromotionToKnight => 12,
-            Self::CaptureAndPromotionToBishop => 13,
-            Self::CaptureAndPromotionToRook => 14,
-            Self::CaptureAndPromotionToQueen => 15,
-        }
-    }
-
-    /// Returns a move type based on an integer
-    pub fn from_value(value: u16) -> Self {
-        match value {
-            0 => Self::QuietMove,
-            1 => Self::DoublePawnPush,
-            2 => Self::KingSideCastle,
-            3 => Self::QueenSideCastle,
-            4 => Self::Capture,
-            5 => Self::EnPassantCapture,
-            8 => Self::PromotionToKnight,
-            9 => Self::PromotionToBishop,
-            10 => Self::PromotionToRook,
-            11 => Self::PromotionToQueen,
-            12 => Self::CaptureAndPromotionToKnight,
-            13 => Self::CaptureAndPromotionToBishop,
-            14 => Self::CaptureAndPromotionToRook,
-            _ => Self::CaptureAndPromotionToQueen,
-        }
-    }
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -82,7 +40,7 @@ impl Move {
     /// Creates a move based on an origin square, a destination square and a move type
     pub fn new(origin_square: u16, destination_square: u16, move_type: MoveType) -> Self {
         Self {
-            value: origin_square | (destination_square << 6) | (move_type.value() << 12),
+            value: origin_square | (destination_square << 6) | ((move_type as u16) << 12),
         }
     }
 
@@ -98,7 +56,7 @@ impl Move {
 
     /// Returns the type of the move
     pub fn move_type(self) -> MoveType {
-        MoveType::from_value(self.value >> 12)
+        unsafe { std::mem::transmute::<u8, MoveType>((self.value >> 12) as u8) }
     }
 
     /// Returns an indication if the move is a capture
@@ -106,7 +64,7 @@ impl Move {
         self.value & CAPTURE_MASK != 0
     }
 
-    /// Returns an indication of the move is a promotion
+    /// Returns an indication if the move is a promotion
     pub fn is_promotion(self) -> bool {
         self.value & PROMOTION_MASK != 0
     }

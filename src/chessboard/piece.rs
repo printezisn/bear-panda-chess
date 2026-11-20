@@ -23,14 +23,6 @@ impl PieceType {
     }
 }
 
-/// Represents the piece color
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum PieceColor {
-    White,
-    Black,
-}
-
 /// Represents a piece. Combines piece type with color.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -51,47 +43,9 @@ pub enum Piece {
 }
 
 impl Piece {
-    /// An index associated with the piece. Used to index arrays
-    pub fn index(self) -> usize {
-        match self {
-            Self::WhiteRook => 0,
-            Self::WhiteKnight => 1,
-            Self::WhiteBishop => 2,
-            Self::WhiteQueen => 3,
-            Self::WhiteKing => 4,
-            Self::WhitePawn => 5,
-            Self::BlackRook => 6,
-            Self::BlackKnight => 7,
-            Self::BlackBishop => 8,
-            Self::BlackQueen => 9,
-            Self::BlackKing => 10,
-            _ => 11,
-        }
-    }
-
-    /// The color associated with the piece
-    pub fn color(self) -> PieceColor {
-        match self {
-            Self::WhiteRook
-            | Self::WhiteKnight
-            | Self::WhiteBishop
-            | Self::WhiteQueen
-            | Self::WhiteKing
-            | Self::WhitePawn => PieceColor::White,
-            _ => PieceColor::Black,
-        }
-    }
-
     /// The type associated with the piece
     pub fn piece_type(self) -> PieceType {
-        match self {
-            Self::WhiteRook | Self::BlackRook => PieceType::Rook,
-            Self::WhiteKnight | Self::BlackKnight => PieceType::Knight,
-            Self::WhiteBishop | Self::BlackBishop => PieceType::Bishop,
-            Self::WhiteQueen | Self::BlackQueen => PieceType::Queen,
-            Self::WhiteKing | Self::BlackKing => PieceType::King,
-            _ => PieceType::Pawn,
-        }
+        unsafe { std::mem::transmute::<u8, PieceType>(self as u8 % 6) }
     }
 
     /// The points of the piece
@@ -106,23 +60,9 @@ impl Piece {
     /// Returns a piece based on a type and the current player
     pub fn from_piece_type(piece_type: PieceType, white_playing: bool) -> Self {
         if white_playing {
-            match piece_type {
-                PieceType::Pawn => Piece::WhitePawn,
-                PieceType::Knight => Piece::WhiteKnight,
-                PieceType::Bishop => Piece::WhiteBishop,
-                PieceType::Rook => Piece::WhiteRook,
-                PieceType::Queen => Piece::WhiteQueen,
-                PieceType::King => Piece::WhiteKing,
-            }
+            unsafe { std::mem::transmute::<u8, Self>(piece_type as u8) }
         } else {
-            match piece_type {
-                PieceType::Pawn => Piece::BlackPawn,
-                PieceType::Knight => Piece::BlackKnight,
-                PieceType::Bishop => Piece::BlackBishop,
-                PieceType::Rook => Piece::BlackRook,
-                PieceType::Queen => Piece::BlackQueen,
-                PieceType::King => Piece::BlackKing,
-            }
+            unsafe { std::mem::transmute::<u8, Self>(piece_type as u8 + 6) }
         }
     }
 }
