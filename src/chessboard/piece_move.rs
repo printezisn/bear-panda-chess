@@ -104,6 +104,7 @@ pub struct MoveApplication {
     pub previous_allowed_castles: u8,
     pub previous_en_passant_index: u8,
     pub previous_half_move_clock: u16,
+    pub previous_zobrist_hash: u64,
 }
 
 #[cfg(test)]

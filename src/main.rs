@@ -2,6 +2,7 @@
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::large_stack_arrays)]
 #![allow(clippy::too_many_arguments)]
+#![allow(clippy::unreadable_literal)]
 
 mod chessboard;
 mod performance;

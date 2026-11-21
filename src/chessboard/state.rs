@@ -1,3 +1,8 @@
+use super::zobrist::ZOBRIST_CASTLING_NUMBERS;
+use super::zobrist::ZOBRIST_EN_PASSANT_NUMBERS;
+use super::zobrist::ZOBRIST_PLAYER_NUMBERS;
+use super::zobrist::ZOBRIST_SQUARE_NUMBERS;
+
 use super::pesto::END_GAME_PIECE_SCORES;
 use super::pesto::GAME_PHASE_INC;
 use super::pesto::MIDDLE_GAME_PIECE_SCORES;
@@ -52,6 +57,7 @@ pub struct State {
     middle_game_points: i16,
     end_game_points: i16,
     game_phase: u8,
+    zobrist_hash: u64,
 }
 
 impl State {
@@ -71,6 +77,7 @@ impl State {
             middle_game_points: 0,
             end_game_points: 0,
             game_phase: 0,
+            zobrist_hash: 0,
         }
     }
 
@@ -109,8 +116,13 @@ impl State {
                 }
 
                 state.add_piece_points(state.squares[bit_index], bit_index);
+                state.zobrist_hash ^= ZOBRIST_SQUARE_NUMBERS[piece_index * 64 + bit_index];
             }
         }
+
+        state.zobrist_hash ^= ZOBRIST_CASTLING_NUMBERS[state.allowed_castles as usize]
+            ^ ZOBRIST_EN_PASSANT_NUMBERS[state.en_passant_index as usize]
+            ^ ZOBRIST_PLAYER_NUMBERS[usize::from(state.white_playing)];
 
         Ok(state)
     }
@@ -334,7 +346,7 @@ impl State {
     }
 
     /// Sets a piece in a specific square
-    fn set_piece(&mut self, square: u8, piece: Piece) {
+    fn set_piece(&mut self, square: u8, piece: Piece, update_zobrist_hash: bool) {
         self.piece_bitboard[piece as usize] = self.piece_bitboard[piece as usize].set(square);
         self.full_occupancy_bitboard = self.full_occupancy_bitboard.set(square);
         if (piece as u8) < 6 {
@@ -344,10 +356,14 @@ impl State {
         }
 
         self.squares[square as usize] = piece;
+        if update_zobrist_hash {
+            let flat_index = (piece as usize) * 64 + square as usize;
+            self.zobrist_hash ^= ZOBRIST_SQUARE_NUMBERS[flat_index];
+        }
     }
 
     /// Unsets a piece in a specific square
-    fn unset_piece(&mut self, square: u8, piece: Piece) {
+    fn unset_piece(&mut self, square: u8, piece: Piece, update_zobrist_hash: bool) {
         self.piece_bitboard[piece as usize] = self.piece_bitboard[piece as usize].unset(square);
         self.full_occupancy_bitboard = self.full_occupancy_bitboard.unset(square);
         if (piece as u8) < 6 {
@@ -357,6 +373,10 @@ impl State {
         }
 
         self.squares[square as usize] = Piece::Empty;
+        if update_zobrist_hash {
+            let flat_index = (piece as usize) * 64 + square as usize;
+            self.zobrist_hash ^= ZOBRIST_SQUARE_NUMBERS[flat_index];
+        }
     }
 
     /// Moves a piece from a specific square to another
@@ -366,9 +386,10 @@ impl State {
         dest_square: u8,
         origin_piece: Piece,
         dest_piece: Piece,
+        update_zobrist_hash: bool,
     ) {
-        self.unset_piece(origin_square, origin_piece);
-        self.set_piece(dest_square, dest_piece);
+        self.unset_piece(origin_square, origin_piece, update_zobrist_hash);
+        self.set_piece(dest_square, dest_piece, update_zobrist_hash);
     }
 
     /// Applies a move to the current state
@@ -394,14 +415,15 @@ impl State {
             dest_square
         };
         let previous_piece = self.squares[previous_piece_square as usize];
+        let previous_zobrist_hash = self.zobrist_hash;
 
         // Removes the previous piece
         if previous_piece != Piece::Empty {
-            self.unset_piece(previous_piece_square, previous_piece);
+            self.unset_piece(previous_piece_square, previous_piece, true);
         }
 
         // Moves the new piece
-        self.move_piece(origin_square, dest_square, origin_piece, dest_piece);
+        self.move_piece(origin_square, dest_square, origin_piece, dest_piece, true);
 
         // Updates the piece points
         self.add_piece_points(dest_piece, dest_square as usize);
@@ -415,12 +437,12 @@ impl State {
                     self.remove_piece_points(Piece::WhiteRook, 7);
                     self.add_piece_points(Piece::WhiteRook, 5);
 
-                    self.move_piece(7, 5, Piece::WhiteRook, Piece::WhiteRook);
+                    self.move_piece(7, 5, Piece::WhiteRook, Piece::WhiteRook, true);
                 } else {
                     self.remove_piece_points(Piece::BlackRook, 63);
                     self.add_piece_points(Piece::BlackRook, 61);
 
-                    self.move_piece(63, 61, Piece::BlackRook, Piece::BlackRook);
+                    self.move_piece(63, 61, Piece::BlackRook, Piece::BlackRook, true);
                 }
             }
             MoveType::QueenSideCastle => {
@@ -428,12 +450,12 @@ impl State {
                     self.remove_piece_points(Piece::WhiteRook, 0);
                     self.add_piece_points(Piece::WhiteRook, 3);
 
-                    self.move_piece(0, 3, Piece::WhiteRook, Piece::WhiteRook);
+                    self.move_piece(0, 3, Piece::WhiteRook, Piece::WhiteRook, true);
                 } else {
                     self.remove_piece_points(Piece::BlackRook, 56);
                     self.add_piece_points(Piece::BlackRook, 59);
 
-                    self.move_piece(56, 59, Piece::BlackRook, Piece::BlackRook);
+                    self.move_piece(56, 59, Piece::BlackRook, Piece::BlackRook, true);
                 }
             }
             _ => {}
@@ -500,6 +522,17 @@ impl State {
         // The next player is playing in the new turn
         self.white_playing = !self.white_playing;
 
+        // Update the zobrist hash after the state changes
+        if self.allowed_castles != previous_allowed_castles {
+            self.zobrist_hash ^= ZOBRIST_CASTLING_NUMBERS[previous_allowed_castles as usize]
+                ^ ZOBRIST_CASTLING_NUMBERS[self.allowed_castles as usize];
+        }
+        if self.en_passant_index != previous_en_passant_index {
+            self.zobrist_hash ^= ZOBRIST_EN_PASSANT_NUMBERS[previous_en_passant_index as usize]
+                ^ ZOBRIST_EN_PASSANT_NUMBERS[self.en_passant_index as usize];
+        }
+        self.zobrist_hash ^= ZOBRIST_PLAYER_NUMBERS[0] ^ ZOBRIST_PLAYER_NUMBERS[1];
+
         MoveApplication {
             origin_square,
             origin_piece,
@@ -511,6 +544,7 @@ impl State {
             previous_allowed_castles,
             previous_en_passant_index,
             previous_half_move_clock,
+            previous_zobrist_hash,
         }
     }
 
@@ -535,11 +569,13 @@ impl State {
             move_application.origin_square,
             move_application.dest_piece,
             move_application.origin_piece,
+            false,
         );
         if move_application.previous_piece != Piece::Empty {
             self.set_piece(
                 move_application.previous_piece_square,
                 move_application.previous_piece,
+                false,
             );
         }
 
@@ -564,12 +600,12 @@ impl State {
                     self.remove_piece_points(Piece::BlackRook, 61);
                     self.add_piece_points(Piece::BlackRook, 63);
 
-                    self.move_piece(61, 63, Piece::BlackRook, Piece::BlackRook);
+                    self.move_piece(61, 63, Piece::BlackRook, Piece::BlackRook, false);
                 } else {
                     self.remove_piece_points(Piece::WhiteRook, 5);
                     self.add_piece_points(Piece::WhiteRook, 7);
 
-                    self.move_piece(5, 7, Piece::WhiteRook, Piece::WhiteRook);
+                    self.move_piece(5, 7, Piece::WhiteRook, Piece::WhiteRook, false);
                 }
             }
             MoveType::QueenSideCastle => {
@@ -577,12 +613,12 @@ impl State {
                     self.remove_piece_points(Piece::BlackRook, 59);
                     self.add_piece_points(Piece::BlackRook, 56);
 
-                    self.move_piece(59, 56, Piece::BlackRook, Piece::BlackRook);
+                    self.move_piece(59, 56, Piece::BlackRook, Piece::BlackRook, false);
                 } else {
                     self.remove_piece_points(Piece::WhiteRook, 3);
                     self.add_piece_points(Piece::WhiteRook, 0);
 
-                    self.move_piece(3, 0, Piece::WhiteRook, Piece::WhiteRook);
+                    self.move_piece(3, 0, Piece::WhiteRook, Piece::WhiteRook, false);
                 }
             }
             _ => {}
@@ -597,6 +633,7 @@ impl State {
         }
 
         self.white_playing = !self.white_playing;
+        self.zobrist_hash = move_application.previous_zobrist_hash;
     }
 
     // Calculates the valid moves for the current state in the chessboard
@@ -1746,5 +1783,33 @@ mod tests {
         let state = State::from_fen_notation("4k3/8/8/4r3/8/8/8/4K3 w - - 0 1").unwrap();
 
         assert!(state.is_king_attacked());
+    }
+
+    #[test]
+    fn test_zobrist_hash() {
+        let final_state = State::from_fen_notation(
+            "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 4",
+        )
+        .unwrap();
+        let mut state =
+            State::from_fen_notation("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+                .unwrap();
+
+        state.apply_move(Move::new(12, 28, MoveType::DoublePawnPush));
+        state.apply_move(Move::new(52, 36, MoveType::DoublePawnPush));
+        state.apply_move(Move::new(5, 26, MoveType::QuietMove));
+        state.apply_move(Move::new(61, 34, MoveType::QuietMove));
+        state.apply_move(Move::new(6, 21, MoveType::QuietMove));
+        state.apply_move(Move::new(57, 42, MoveType::QuietMove));
+
+        let previous_zobrist_hash = state.zobrist_hash;
+        let move_application = state.apply_move(Move::new(4, 6, MoveType::KingSideCastle));
+        state.unapply_move(move_application);
+
+        assert_eq!(state.zobrist_hash, previous_zobrist_hash);
+
+        state.apply_move(Move::new(4, 6, MoveType::KingSideCastle));
+
+        assert_eq!(state.zobrist_hash, final_state.zobrist_hash);
     }
 }
