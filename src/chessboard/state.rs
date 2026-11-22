@@ -58,6 +58,7 @@ pub struct State {
     end_game_points: i16,
     game_phase: u8,
     zobrist_hash: u64,
+    history: Vec<u64>,
 }
 
 impl State {
@@ -78,6 +79,7 @@ impl State {
             end_game_points: 0,
             game_phase: 0,
             zobrist_hash: 0,
+            history: Vec::with_capacity(100),
         }
     }
 
@@ -124,6 +126,8 @@ impl State {
             ^ ZOBRIST_EN_PASSANT_NUMBERS[state.en_passant_index as usize]
             ^ ZOBRIST_PLAYER_NUMBERS[usize::from(state.white_playing)];
 
+        state.history.push(state.zobrist_hash);
+
         Ok(state)
     }
 
@@ -166,6 +170,11 @@ impl State {
     /// Returns the piece at a certain square
     pub fn square(&self, i: usize) -> Piece {
         self.squares[i]
+    }
+
+    /// Returns the current value of the half move clock
+    pub fn half_move_clock(&self) -> u16 {
+        self.half_move_clock
     }
 
     /// Evaluates the current state and returns the points, based on a specific player's side
@@ -533,6 +542,8 @@ impl State {
         }
         self.zobrist_hash ^= ZOBRIST_PLAYER_NUMBERS[0] ^ ZOBRIST_PLAYER_NUMBERS[1];
 
+        self.history.push(self.zobrist_hash);
+
         MoveApplication {
             origin_square,
             origin_piece,
@@ -559,6 +570,21 @@ impl State {
     pub fn is_king_attacked(&self) -> bool {
         let piece = Piece::from_piece_type(PieceType::King, self.white_playing);
         self.are_squares_attacked(!self.white_playing, self.piece_bitboard[piece as usize])
+    }
+
+    /// Checks if the current state is repeated
+    pub fn is_repeated(&self) -> bool {
+        for i in (4..=self.half_move_clock as usize).step_by(2) {
+            if i >= self.history.len() {
+                break;
+            }
+
+            if self.history[self.history.len() - 1 - i] == self.zobrist_hash {
+                return true;
+            }
+        }
+
+        false
     }
 
     /// Unapply the last applied move
@@ -634,6 +660,8 @@ impl State {
 
         self.white_playing = !self.white_playing;
         self.zobrist_hash = move_application.previous_zobrist_hash;
+
+        self.history.pop();
     }
 
     // Calculates the valid moves for the current state in the chessboard
@@ -1811,5 +1839,22 @@ mod tests {
         state.apply_move(Move::new(4, 6, MoveType::KingSideCastle));
 
         assert_eq!(state.zobrist_hash, final_state.zobrist_hash);
+    }
+
+    #[test]
+    fn test_draw() {
+        let mut state =
+            State::from_fen_notation("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+                .unwrap();
+
+        assert!(!state.is_repeated());
+        state.apply_move(Move::new(6, 21, MoveType::QuietMove));
+        assert!(!state.is_repeated());
+        state.apply_move(Move::new(57, 42, MoveType::QuietMove));
+        assert!(!state.is_repeated());
+        state.apply_move(Move::new(21, 6, MoveType::QuietMove));
+        assert!(!state.is_repeated());
+        state.apply_move(Move::new(42, 57, MoveType::QuietMove));
+        assert!(state.is_repeated());
     }
 }

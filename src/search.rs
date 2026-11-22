@@ -208,6 +208,10 @@ fn search_internal(
         return (0, true);
     }
 
+    if depth > 0 && state.is_repeated() {
+        return (0, false);
+    }
+
     // Generates the available moves
     let mut moves = [Move::empty(); 256];
     let mut move_scores = [0_i16; 256];
@@ -216,6 +220,7 @@ fn search_internal(
     let mut new_a = a;
     let mut found_legal_moves = false;
     let mut best_move_lookup = true;
+    let exceeded_half_clock_limit = depth > 0 && state.half_move_clock() >= 100;
 
     // Scores the provided moves
     score_moves(
@@ -243,6 +248,11 @@ fn search_internal(
         if !state.is_legal() {
             state.unapply_move(move_application);
             continue;
+        }
+
+        if exceeded_half_clock_limit {
+            state.unapply_move(move_application);
+            return (0, false);
         }
 
         found_legal_moves = true;
