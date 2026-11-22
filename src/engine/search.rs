@@ -2,6 +2,9 @@ use super::super::chessboard::notation::indexes_to_algebraic_move;
 use super::super::chessboard::piece_move::Move;
 use super::super::chessboard::piece_move::MoveType;
 use super::super::chessboard::state::State;
+use super::transposition_table::{
+    TranspositionTable, TranspositionTableNode, TranspositionTableNodeType,
+};
 
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -15,7 +18,7 @@ const MAX_DEPTH: usize = 128;
 const MAX_PV_LEN: usize = (MAX_DEPTH + 1) * (MAX_DEPTH + 1);
 
 /// Represents a coordinator for searching for a best move in a certain state
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub struct Search {
     wtime: u64,
     btime: u64,
@@ -35,6 +38,8 @@ pub struct Search {
     pv_len: [usize; MAX_DEPTH],
     last_pv: [Move; MAX_DEPTH],
     last_pv_len: usize,
+
+    transposition_table: TranspositionTable,
 }
 
 impl Search {
@@ -59,6 +64,8 @@ impl Search {
             pv_len: [0; MAX_DEPTH],
             last_pv: [Move::empty(); MAX_DEPTH],
             last_pv_len: 0,
+
+            transposition_table: TranspositionTable::new(),
         }
     }
 
@@ -167,6 +174,8 @@ impl Search {
         self.pv_len = [0; MAX_DEPTH];
         self.last_pv = [Move::empty(); MAX_DEPTH];
         self.last_pv_len = 0;
+
+        self.transposition_table.bump_current_age();
 
         // Uses iterative deepening to find the best move per depth.
         // If the search operations is stopped, it returns the best move already found.
@@ -281,18 +290,53 @@ impl Search {
             return (0, false);
         }
 
+        let exceeded_half_clock_limit = depth > 0 && state.half_move_clock() >= 100;
+        let mut hash_move = Move::empty();
+        if !exceeded_half_clock_limit {
+            let existing_search_node = self.transposition_table.find(state.zobrist_hash());
+            if let Some(node) = existing_search_node {
+                hash_move = node.best_move;
+                if depth > 0 && (self.max_depth - depth) <= node.depth {
+                    let node_score = if node.score >= CHECKMATE_SCORE - 1000 {
+                        node.score - i16::from(depth)
+                    } else if node.score <= -CHECKMATE_SCORE + 1000 {
+                        node.score + i16::from(depth)
+                    } else {
+                        node.score
+                    };
+
+                    let is_match = node.node_type == TranspositionTableNodeType::Exact
+                        || (node.node_type == TranspositionTableNodeType::LowerBound
+                            && node_score >= b)
+                        || (node.node_type == TranspositionTableNodeType::UpperBound
+                            && node_score <= a);
+
+                    if is_match {
+                        return (node_score, false);
+                    }
+                }
+            }
+        }
+
         // Generates the available moves
         let mut moves = [Move::empty(); 256];
         let mut move_scores = [0_i16; 256];
         let total_moves = state.calculate_moves(&mut moves, false);
         let mut value = MIN_SEARCH_BOUND;
+        let mut best_move: Move = Move::empty();
         let mut new_a = a;
         let mut found_legal_moves = false;
         let mut best_move_lookup = true;
-        let exceeded_half_clock_limit = depth > 0 && state.half_move_clock() >= 100;
 
         // Scores the provided moves
-        self.score_moves(state, &moves, total_moves, &mut move_scores, depth as usize);
+        self.score_moves(
+            state,
+            &moves,
+            total_moves,
+            &mut move_scores,
+            depth as usize,
+            hash_move,
+        );
 
         for i in 0..total_moves {
             // Switch the current move with the one with the best score. This helps
@@ -336,6 +380,7 @@ impl Search {
 
             if value > new_a {
                 new_a = value;
+                best_move = moves[i];
 
                 // Calculates the principal variation for the current depth
                 let pv_index = depth as usize * MAX_DEPTH;
@@ -373,6 +418,28 @@ impl Search {
             return (0, false);
         }
 
+        // Store the position's best move in the transposition table, for later searches
+        self.transposition_table.insert(TranspositionTableNode {
+            age: self.transposition_table.current_age(),
+            depth: self.max_depth - depth,
+            node_type: if value <= a {
+                TranspositionTableNodeType::UpperBound
+            } else if value >= b {
+                TranspositionTableNodeType::LowerBound
+            } else {
+                TranspositionTableNodeType::Exact
+            },
+            best_move,
+            score: if value >= CHECKMATE_SCORE - 1000 {
+                value + i16::from(depth)
+            } else if value <= -CHECKMATE_SCORE + 1000 {
+                value - i16::from(depth)
+            } else {
+                value
+            },
+            state_zobrist_hash: state.zobrist_hash(),
+        });
+
         (value, false)
     }
 
@@ -409,7 +476,14 @@ impl Search {
         let total_moves = state.calculate_moves(&mut moves, true);
 
         // Scores the provided moves
-        self.score_moves(state, &moves, total_moves, &mut move_scores, depth as usize);
+        self.score_moves(
+            state,
+            &moves,
+            total_moves,
+            &mut move_scores,
+            depth as usize,
+            Move::empty(),
+        );
 
         for i in 0..total_moves {
             // Switch the current move with the one with the best score. This helps
@@ -456,10 +530,13 @@ impl Search {
         total_moves: usize,
         move_scores: &mut [i16; 256],
         depth: usize,
+        hash_move: Move,
     ) {
         for (i, player_move) in moves.iter().take(total_moves).enumerate() {
             move_scores[i] = if depth < self.last_pv_len && *player_move == self.last_pv[depth] {
                 i16::MIN
+            } else if *player_move == hash_move {
+                i16::MIN + 1
             } else if player_move.is_capture() && player_move.is_promotion() {
                 -30 - i16::from(player_move.promotion_piece_type().points())
             } else if player_move.move_type() == MoveType::EnPassantCapture {

@@ -177,6 +177,11 @@ impl State {
         self.half_move_clock
     }
 
+    /// Returns the zobrist hash of the state
+    pub fn zobrist_hash(&self) -> u64 {
+        self.zobrist_hash
+    }
+
     /// Evaluates the current state and returns the points, based on a specific player's side
     pub fn evaluate(&self, white_side: bool) -> i16 {
         let middle_game_score = i32::from(if white_side {
