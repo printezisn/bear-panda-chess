@@ -5,8 +5,7 @@
 #![allow(clippy::unreadable_literal)]
 
 mod chessboard;
-mod performance;
-mod search;
+mod engine;
 mod uci;
 
 use std::{

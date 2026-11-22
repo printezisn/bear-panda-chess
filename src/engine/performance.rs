@@ -1,5 +1,5 @@
-use super::chessboard::piece_move::Move;
-use super::chessboard::state::State;
+use super::super::chessboard::piece_move::Move;
+use super::super::chessboard::state::State;
 
 use std::time::Duration;
 
