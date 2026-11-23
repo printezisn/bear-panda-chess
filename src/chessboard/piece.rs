@@ -12,12 +12,13 @@ pub enum PieceType {
 
 impl PieceType {
     /// The points of the piece type
-    pub fn points(self) -> u8 {
+    pub fn points(self) -> i16 {
         match self {
-            Self::Rook => 5,
-            Self::Knight | Self::Bishop => 3,
-            Self::Queen => 9,
-            Self::Pawn => 1,
+            Self::Rook => 512,
+            Self::Knight => 337,
+            Self::Bishop => 365,
+            Self::Queen => 1025,
+            Self::Pawn => 94,
             Self::King => 0,
         }
     }
@@ -49,7 +50,7 @@ impl Piece {
     }
 
     /// The points of the piece
-    pub fn points(self) -> u8 {
+    pub fn points(self) -> i16 {
         if self == Piece::Empty {
             return 0;
         }

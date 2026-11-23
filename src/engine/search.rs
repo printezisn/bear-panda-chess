@@ -1,4 +1,5 @@
 use super::super::chessboard::notation::indexes_to_algebraic_move;
+use super::super::chessboard::piece::PieceType;
 use super::super::chessboard::piece_move::Move;
 use super::super::chessboard::piece_move::MoveType;
 use super::super::chessboard::state::State;
@@ -17,6 +18,7 @@ const CHECKMATE_SCORE: i16 = 25_000;
 const MAX_HISTORICAL_CUTOFF_SCORE: i16 = 30_000;
 const MAX_DEPTH: usize = 128;
 const MAX_PV_LEN: usize = (MAX_DEPTH + 1) * (MAX_DEPTH + 1);
+const QUIESCENCE_MARGIN: i16 = 200;
 
 /// Represents a coordinator for searching for a best move in a certain state
 #[derive(Clone, Debug)]
@@ -499,7 +501,8 @@ impl Search {
             return (0, true);
         }
 
-        let mut value = maximizing_player * state.evaluate(self.white_side);
+        let pat_score = maximizing_player * state.evaluate(self.white_side);
+        let mut value = pat_score;
         let mut new_a = if value > a { value } else { a };
 
         if new_a >= b {
@@ -527,6 +530,26 @@ impl Search {
             // Switch the current move with the one with the best score. This helps
             // prune unnecessary moves early on.
             switch_with_best_move(&mut moves, total_moves, &mut move_scores, i);
+
+            // Calculate a predicted score and if it doesn't exceed alpha (with a margin),
+            // it doesn't make sense to look at it further.
+            let predicted_score = if moves[i].is_promotion() {
+                moves[i].promotion_piece_type().points()
+                    - state.square(moves[i].origin_square() as usize).points()
+                    + state
+                        .square(moves[i].destination_square() as usize)
+                        .points()
+            } else if moves[i].move_type() == MoveType::EnPassantCapture {
+                PieceType::Pawn.points()
+            } else {
+                state
+                    .square(moves[i].destination_square() as usize)
+                    .points()
+            };
+
+            if pat_score + predicted_score + QUIESCENCE_MARGIN < a {
+                continue;
+            }
 
             // Pseudolegal move check
             let move_application = state.apply_move(moves[i]);
@@ -578,18 +601,16 @@ impl Search {
             } else if *player_move == hash_move {
                 i16::MIN + 1
             } else if player_move.is_capture() && player_move.is_promotion() {
-                -30 - i16::from(player_move.promotion_piece_type().points())
+                -30_000 - player_move.promotion_piece_type().points()
             } else if player_move.move_type() == MoveType::EnPassantCapture {
-                -20
+                -20_000
             } else if player_move.is_capture() {
-                -20 + (i16::from(state.square(player_move.origin_square() as usize).points())
-                    - i16::from(
-                        state
-                            .square(player_move.destination_square() as usize)
-                            .points(),
-                    ))
+                -20_000 + state.square(player_move.origin_square() as usize).points()
+                    - state
+                        .square(player_move.destination_square() as usize)
+                        .points()
             } else if player_move.is_promotion() {
-                -10 - i16::from(player_move.promotion_piece_type().points())
+                -10_000 - player_move.promotion_piece_type().points()
             } else if *player_move == killer_move_1 || *player_move == killer_move_2 {
                 100
             } else {
