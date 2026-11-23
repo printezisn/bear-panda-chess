@@ -39,6 +39,8 @@ pub struct Search {
     last_pv: [Move; MAX_DEPTH],
     last_pv_len: usize,
 
+    killer_moves: [Move; MAX_DEPTH * 2],
+
     transposition_table: TranspositionTable,
 }
 
@@ -64,6 +66,8 @@ impl Search {
             pv_len: [0; MAX_DEPTH],
             last_pv: [Move::empty(); MAX_DEPTH],
             last_pv_len: 0,
+
+            killer_moves: [Move::empty(); MAX_DEPTH * 2],
 
             transposition_table: TranspositionTable::new(),
         }
@@ -174,6 +178,8 @@ impl Search {
         self.pv_len = [0; MAX_DEPTH];
         self.last_pv = [Move::empty(); MAX_DEPTH];
         self.last_pv_len = 0;
+
+        self.killer_moves = [Move::empty(); MAX_DEPTH * 2];
 
         self.transposition_table.bump_current_age();
 
@@ -336,6 +342,8 @@ impl Search {
             &mut move_scores,
             depth as usize,
             hash_move,
+            self.killer_moves[depth as usize * 2],
+            self.killer_moves[depth as usize * 2 + 1],
         );
 
         for i in 0..total_moves {
@@ -394,6 +402,15 @@ impl Search {
             }
 
             if new_a >= b {
+                if !moves[i].is_capture() && !moves[i].is_promotion() {
+                    if self.killer_moves[depth as usize * 2] != best_move {
+                        self.killer_moves[depth as usize * 2 + 1] =
+                            self.killer_moves[depth as usize * 2];
+                    }
+
+                    self.killer_moves[depth as usize * 2] = best_move;
+                }
+
                 break;
             }
         }
@@ -483,6 +500,8 @@ impl Search {
             &mut move_scores,
             depth as usize,
             Move::empty(),
+            Move::empty(),
+            Move::empty(),
         );
 
         for i in 0..total_moves {
@@ -531,6 +550,8 @@ impl Search {
         move_scores: &mut [i16; 256],
         depth: usize,
         hash_move: Move,
+        killer_move_1: Move,
+        killer_move_2: Move,
     ) {
         for (i, player_move) in moves.iter().take(total_moves).enumerate() {
             move_scores[i] = if depth < self.last_pv_len && *player_move == self.last_pv[depth] {
@@ -550,6 +571,8 @@ impl Search {
                     ))
             } else if player_move.is_promotion() {
                 -10 - i16::from(player_move.promotion_piece_type().points())
+            } else if *player_move == killer_move_1 || *player_move == killer_move_2 {
+                100
             } else {
                 i16::MAX
             };
