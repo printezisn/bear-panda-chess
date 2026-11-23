@@ -14,6 +14,7 @@ const BUDGETED_MOVE_TIME: u64 = 30_000;
 const MIN_SEARCH_BOUND: i16 = -31_000;
 const MAX_SEARCH_BOUND: i16 = 31_000;
 const CHECKMATE_SCORE: i16 = 25_000;
+const MAX_HISTORICAL_CUTOFF_SCORE: i16 = 30_000;
 const MAX_DEPTH: usize = 128;
 const MAX_PV_LEN: usize = (MAX_DEPTH + 1) * (MAX_DEPTH + 1);
 
@@ -40,6 +41,7 @@ pub struct Search {
     last_pv_len: usize,
 
     killer_moves: [Move; MAX_DEPTH * 2],
+    historical_cutoff_scores: [i16; 8192],
 
     transposition_table: TranspositionTable,
 }
@@ -68,6 +70,7 @@ impl Search {
             last_pv_len: 0,
 
             killer_moves: [Move::empty(); MAX_DEPTH * 2],
+            historical_cutoff_scores: [0; 8192],
 
             transposition_table: TranspositionTable::new(),
         }
@@ -179,8 +182,15 @@ impl Search {
         self.last_pv = [Move::empty(); MAX_DEPTH];
         self.last_pv_len = 0;
 
+        // Reset killer moves
         self.killer_moves = [Move::empty(); MAX_DEPTH * 2];
 
+        // Reset historical cutoff scores
+        for score in &mut self.historical_cutoff_scores {
+            *score >>= 1;
+        }
+
+        // Increase age in transposition table. This helps age out and remove old stale positions.
         self.transposition_table.bump_current_age();
 
         // Uses iterative deepening to find the best move per depth.
@@ -409,6 +419,15 @@ impl Search {
                     }
 
                     self.killer_moves[depth as usize * 2] = best_move;
+
+                    let history_index = usize::from(state.white_playing()) * 4096
+                        + usize::from(moves[i].origin_square()) * 64
+                        + usize::from(moves[i].destination_square());
+                    self.historical_cutoff_scores[history_index] +=
+                        i16::from(self.max_depth - depth);
+                    if self.historical_cutoff_scores[history_index] >= MAX_HISTORICAL_CUTOFF_SCORE {
+                        self.historical_cutoff_scores[history_index] = MAX_HISTORICAL_CUTOFF_SCORE;
+                    }
                 }
 
                 break;
@@ -574,7 +593,11 @@ impl Search {
             } else if *player_move == killer_move_1 || *player_move == killer_move_2 {
                 100
             } else {
-                i16::MAX
+                let history_index = usize::from(state.white_playing()) * 4096
+                    + usize::from(player_move.origin_square()) * 64
+                    + usize::from(player_move.destination_square());
+
+                i16::MAX - self.historical_cutoff_scores[history_index]
             };
         }
     }
