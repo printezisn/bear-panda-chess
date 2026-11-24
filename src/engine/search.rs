@@ -19,6 +19,8 @@ const MAX_HISTORICAL_CUTOFF_SCORE: i16 = 30_000;
 const MAX_DEPTH: usize = 128;
 const MAX_PV_LEN: usize = (MAX_DEPTH + 1) * (MAX_DEPTH + 1);
 const QUIESCENCE_MARGIN: i16 = 200;
+const REVERSE_FUTILITY_MARGIN: i16 = 100;
+const REVERSE_FUTILITY_MAX_REMAINING_DEPTH: u8 = 6;
 
 /// Represents a coordinator for searching for a best move in a certain state
 #[derive(Clone, Debug)]
@@ -333,6 +335,21 @@ impl Search {
                         return (node_score, false);
                     }
                 }
+            }
+        }
+
+        if (self.max_depth - depth) <= REVERSE_FUTILITY_MAX_REMAINING_DEPTH
+            && depth > 0
+            && !exceeded_half_clock_limit
+            && a > -CHECKMATE_SCORE + 1000
+            && a < CHECKMATE_SCORE - 1000
+            && b > -CHECKMATE_SCORE + 1000
+            && b < CHECKMATE_SCORE - 1000
+        {
+            let pat_score = state.evaluate(self.white_side) * maximizing_player;
+            let margin = i16::from(self.max_depth - depth) * REVERSE_FUTILITY_MARGIN;
+            if pat_score - margin >= b && !state.is_king_attacked() {
+                return (pat_score - margin, false);
             }
         }
 
