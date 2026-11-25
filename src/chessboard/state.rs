@@ -212,6 +212,29 @@ impl State {
         self.white_playing
     }
 
+    /// Checks if the current player has only a king and pawns
+    pub fn has_only_king_and_pawns(&self) -> bool {
+        if self.white_playing {
+            self.white_occupancy_bitboard
+                .and(
+                    self.piece_bitboard[Piece::WhiteKing as usize]
+                        .or(self.piece_bitboard[Piece::WhitePawn as usize])
+                        .not(),
+                )
+                .value()
+                == 0
+        } else {
+            self.black_occupancy_bitboard
+                .and(
+                    self.piece_bitboard[Piece::BlackKing as usize]
+                        .or(self.piece_bitboard[Piece::BlackPawn as usize])
+                        .not(),
+                )
+                .value()
+                == 0
+        }
+    }
+
     /// Converts the state to fen notation
     #[allow(dead_code)]
     pub fn get_fen_notation(&self) -> String {
@@ -564,6 +587,44 @@ impl State {
         }
     }
 
+    /// Applies a null move to the current state
+    pub fn apply_null_move(&mut self) -> MoveApplication {
+        let previous_zobrist_hash = self.zobrist_hash;
+        let previous_en_passant_index = self.en_passant_index;
+        let previous_half_move_clock = self.half_move_clock;
+
+        // The next player is playing in the new turn and the current player makes no move
+        self.half_move_clock += 1;
+        if !self.white_playing {
+            self.full_move_number += 1;
+        }
+
+        self.en_passant_index = 0;
+        if self.en_passant_index != previous_en_passant_index {
+            self.zobrist_hash ^= ZOBRIST_EN_PASSANT_NUMBERS[previous_en_passant_index as usize]
+                ^ ZOBRIST_EN_PASSANT_NUMBERS[self.en_passant_index as usize];
+        }
+
+        self.white_playing = !self.white_playing;
+        self.zobrist_hash ^= ZOBRIST_PLAYER_NUMBERS[0] ^ ZOBRIST_PLAYER_NUMBERS[1];
+
+        self.history.push(self.zobrist_hash);
+
+        MoveApplication {
+            origin_square: 0,
+            origin_piece: Piece::Empty,
+            dest_square: 0,
+            dest_piece: Piece::Empty,
+            move_type: MoveType::QuietMove,
+            previous_piece_square: 0,
+            previous_piece: Piece::Empty,
+            previous_allowed_castles: self.allowed_castles,
+            previous_en_passant_index,
+            previous_half_move_clock,
+            previous_zobrist_hash,
+        }
+    }
+
     /// Indicates if the current state is legal. It's illegal if the king of the opposite color is attacked
     /// at the beginning of the turn.
     pub fn is_legal(&self) -> bool {
@@ -655,6 +716,22 @@ impl State {
             _ => {}
         }
 
+        // Set the previous metadata
+        self.allowed_castles = move_application.previous_allowed_castles;
+        self.en_passant_index = move_application.previous_en_passant_index;
+        self.half_move_clock = move_application.previous_half_move_clock;
+        if self.white_playing {
+            self.full_move_number -= 1;
+        }
+
+        self.white_playing = !self.white_playing;
+        self.zobrist_hash = move_application.previous_zobrist_hash;
+
+        self.history.pop();
+    }
+
+    /// Unapply the last applied null move
+    pub fn unapply_null_move(&mut self, move_application: MoveApplication) {
         // Set the previous metadata
         self.allowed_castles = move_application.previous_allowed_castles;
         self.en_passant_index = move_application.previous_en_passant_index;

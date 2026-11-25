@@ -21,6 +21,7 @@ const MAX_PV_LEN: usize = (MAX_DEPTH + 1) * (MAX_DEPTH + 1);
 const QUIESCENCE_MARGIN: i16 = 200;
 const REVERSE_FUTILITY_MARGIN: i16 = 100;
 const REVERSE_FUTILITY_MAX_REMAINING_DEPTH: u8 = 6;
+const NULL_MOVE_PRUNING_MAX_DEPTH: u8 = 3;
 
 /// Represents a coordinator for searching for a best move in a certain state
 #[derive(Clone, Debug)]
@@ -35,7 +36,6 @@ pub struct Search {
     infinite: bool,
 
     white_side: bool,
-    max_depth: u8,
     max_time: u64,
     nodes_searched: u64,
     timer: Instant,
@@ -64,7 +64,6 @@ impl Search {
             infinite: true,
 
             white_side: true,
-            max_depth: 0,
             max_time: 0,
             nodes_searched: 0,
             timer: Instant::now(),
@@ -177,7 +176,6 @@ impl Search {
         let mut best_move = Move::empty();
 
         self.white_side = state.white_playing();
-        self.max_depth = 0;
         self.max_time = max_time;
         self.nodes_searched = 0;
         self.timer = Instant::now();
@@ -200,11 +198,17 @@ impl Search {
         // Uses iterative deepening to find the best move per depth.
         // If the search operations is stopped, it returns the best move already found.
         for depth in 1..=max_depth {
-            self.max_depth = depth;
-
             // The internal search operation using negamax
-            let (score, stop) =
-                self.search_internal(state, stop_flag, 0, 1, MIN_SEARCH_BOUND, MAX_SEARCH_BOUND);
+            let (score, stop) = self.search_internal(
+                state,
+                stop_flag,
+                0,
+                depth,
+                false,
+                1,
+                MIN_SEARCH_BOUND,
+                MAX_SEARCH_BOUND,
+            );
 
             if stop {
                 break;
@@ -290,6 +294,8 @@ impl Search {
         state: &mut State,
         stop_flag: &AtomicBool,
         depth: u8,
+        max_depth: u8,
+        allow_null_move: bool,
         maximizing_player: i16,
         a: i16,
         b: i16,
@@ -310,13 +316,14 @@ impl Search {
             return (0, false);
         }
 
+        // Transposition table cutoff test
         let exceeded_half_clock_limit = depth > 0 && state.half_move_clock() >= 100;
         let mut hash_move = Move::empty();
         if !exceeded_half_clock_limit {
             let existing_search_node = self.transposition_table.find(state.zobrist_hash());
             if let Some(node) = existing_search_node {
                 hash_move = node.best_move;
-                if depth > 0 && (self.max_depth - depth) <= node.depth {
+                if depth > 0 && (max_depth - depth) <= node.depth {
                     let node_score = if node.score >= CHECKMATE_SCORE - 1000 {
                         node.score - i16::from(depth)
                     } else if node.score <= -CHECKMATE_SCORE + 1000 {
@@ -338,7 +345,8 @@ impl Search {
             }
         }
 
-        if (self.max_depth - depth) <= REVERSE_FUTILITY_MAX_REMAINING_DEPTH
+        // Reverse futility test
+        if (max_depth - depth) <= REVERSE_FUTILITY_MAX_REMAINING_DEPTH
             && depth > 0
             && !exceeded_half_clock_limit
             && a > -CHECKMATE_SCORE + 1000
@@ -347,9 +355,42 @@ impl Search {
             && b < CHECKMATE_SCORE - 1000
         {
             let pat_score = state.evaluate(self.white_side) * maximizing_player;
-            let margin = i16::from(self.max_depth - depth) * REVERSE_FUTILITY_MARGIN;
+            let margin = i16::from(max_depth - depth) * REVERSE_FUTILITY_MARGIN;
             if pat_score - margin >= b && !state.is_king_attacked() {
                 return (pat_score - margin, false);
+            }
+        }
+
+        // Null move pruning
+        if depth > 0
+            && allow_null_move
+            && max_depth - depth > NULL_MOVE_PRUNING_MAX_DEPTH + 1
+            && b < CHECKMATE_SCORE - 1000
+            && b > -CHECKMATE_SCORE + 1000
+            && state.evaluate(self.white_side) * maximizing_player >= b
+            && !state.has_only_king_and_pawns()
+            && !state.is_king_attacked()
+        {
+            let move_application = state.apply_null_move();
+            let (score, stop) = self.search_internal(
+                state,
+                stop_flag,
+                depth + 1,
+                max_depth - NULL_MOVE_PRUNING_MAX_DEPTH,
+                false,
+                -maximizing_player,
+                -b,
+                -b + 1,
+            );
+
+            state.unapply_null_move(move_application);
+
+            if stop {
+                return (0, true);
+            }
+
+            if -score >= b {
+                return (b, false);
             }
         }
 
@@ -399,10 +440,19 @@ impl Search {
 
             found_legal_moves = true;
 
-            let (score, stop) = if depth == self.max_depth - 1 {
+            let (score, stop) = if depth == max_depth - 1 {
                 self.evaluate_captures(state, stop_flag, depth + 1, -maximizing_player, -b, -new_a)
             } else {
-                self.search_internal(state, stop_flag, depth + 1, -maximizing_player, -b, -new_a)
+                self.search_internal(
+                    state,
+                    stop_flag,
+                    depth + 1,
+                    max_depth,
+                    true,
+                    -maximizing_player,
+                    -b,
+                    -new_a,
+                )
             };
 
             state.unapply_move(move_application);
@@ -442,8 +492,7 @@ impl Search {
                     let history_index = usize::from(state.white_playing()) * 4096
                         + usize::from(moves[i].origin_square()) * 64
                         + usize::from(moves[i].destination_square());
-                    self.historical_cutoff_scores[history_index] +=
-                        i16::from(self.max_depth - depth);
+                    self.historical_cutoff_scores[history_index] += i16::from(max_depth - depth);
                     if self.historical_cutoff_scores[history_index] >= MAX_HISTORICAL_CUTOFF_SCORE {
                         self.historical_cutoff_scores[history_index] = MAX_HISTORICAL_CUTOFF_SCORE;
                     }
@@ -476,7 +525,7 @@ impl Search {
         // Store the position's best move in the transposition table, for later searches
         self.transposition_table.insert(TranspositionTableNode {
             age: self.transposition_table.current_age(),
-            depth: self.max_depth - depth,
+            depth: max_depth - depth,
             node_type: if value <= a {
                 TranspositionTableNodeType::UpperBound
             } else if value >= b {
