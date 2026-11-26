@@ -22,6 +22,9 @@ const QUIESCENCE_MARGIN: i16 = 200;
 const REVERSE_FUTILITY_MARGIN: i16 = 100;
 const REVERSE_FUTILITY_MAX_REMAINING_DEPTH: u8 = 6;
 const NULL_MOVE_PRUNING_MAX_DEPTH: u8 = 3;
+const LATE_MOVE_MIN_INDEX: u8 = 4;
+const LATE_MOVE_MIN_REMAINING_DEPTH: u8 = 3;
+const LATE_MOVE_DEPTH_REDUCE: u8 = 1;
 
 /// Represents a coordinator for searching for a best move in a certain state
 #[derive(Clone, Debug)]
@@ -316,6 +319,8 @@ impl Search {
             return (0, false);
         }
 
+        let is_king_attacked = state.is_king_attacked();
+
         // Transposition table cutoff test
         let exceeded_half_clock_limit = depth > 0 && state.half_move_clock() >= 100;
         let mut hash_move = Move::empty();
@@ -356,7 +361,7 @@ impl Search {
         {
             let pat_score = state.evaluate(self.white_side) * maximizing_player;
             let margin = i16::from(max_depth - depth) * REVERSE_FUTILITY_MARGIN;
-            if pat_score - margin >= b && !state.is_king_attacked() {
+            if pat_score - margin >= b && !is_king_attacked {
                 return (pat_score - margin, false);
             }
         }
@@ -369,7 +374,7 @@ impl Search {
             && b > -CHECKMATE_SCORE + 1000
             && state.evaluate(self.white_side) * maximizing_player >= b
             && !state.has_only_king_and_pawns()
-            && !state.is_king_attacked()
+            && !is_king_attacked
         {
             let move_application = state.apply_null_move();
             let (score, stop) = self.search_internal(
@@ -442,6 +447,16 @@ impl Search {
 
             let mut score = 0_i16;
             let mut stop = false;
+            let reduced_max_depth = if total_legal_moves >= LATE_MOVE_MIN_INDEX
+                && max_depth - depth >= LATE_MOVE_MIN_REMAINING_DEPTH
+                && move_scores[i] >= i16::MAX - MAX_HISTORICAL_CUTOFF_SCORE
+                && !is_king_attacked
+                && !state.is_king_attacked()
+            {
+                max_depth - LATE_MOVE_DEPTH_REDUCE
+            } else {
+                max_depth
+            };
 
             // Principal variation search
             if total_legal_moves > 1 {
@@ -459,7 +474,7 @@ impl Search {
                         state,
                         stop_flag,
                         depth + 1,
-                        max_depth,
+                        reduced_max_depth,
                         true,
                         -maximizing_player,
                         -new_a - 1,
@@ -548,7 +563,7 @@ impl Search {
         // If no valid moves are found, it means that the current position
         // is an end game (either stalemate or checkmate)
         if total_legal_moves == 0 {
-            if state.is_king_attacked() {
+            if is_king_attacked {
                 if state.white_playing() == self.white_side {
                     return (
                         maximizing_player * -(CHECKMATE_SCORE - i16::from(depth)),
