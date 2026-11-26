@@ -401,8 +401,8 @@ impl Search {
         let mut value = MIN_SEARCH_BOUND;
         let mut best_move: Move = Move::empty();
         let mut new_a = a;
-        let mut found_legal_moves = false;
         let mut best_move_lookup = true;
+        let mut total_legal_moves = 0;
 
         // Scores the provided moves
         self.score_moves(
@@ -438,22 +438,65 @@ impl Search {
                 return (0, false);
             }
 
-            found_legal_moves = true;
+            total_legal_moves += 1;
 
-            let (score, stop) = if depth == max_depth - 1 {
-                self.evaluate_captures(state, stop_flag, depth + 1, -maximizing_player, -b, -new_a)
-            } else {
-                self.search_internal(
-                    state,
-                    stop_flag,
-                    depth + 1,
-                    max_depth,
-                    true,
-                    -maximizing_player,
-                    -b,
-                    -new_a,
-                )
-            };
+            let mut score = 0_i16;
+            let mut stop = false;
+
+            // Principal variation search
+            if total_legal_moves > 1 {
+                (score, stop) = if depth == max_depth - 1 {
+                    self.evaluate_captures(
+                        state,
+                        stop_flag,
+                        depth + 1,
+                        -maximizing_player,
+                        -new_a - 1,
+                        -new_a,
+                    )
+                } else {
+                    self.search_internal(
+                        state,
+                        stop_flag,
+                        depth + 1,
+                        max_depth,
+                        true,
+                        -maximizing_player,
+                        -new_a - 1,
+                        -new_a,
+                    )
+                };
+
+                if stop {
+                    state.unapply_move(move_application);
+                    return (0, true);
+                }
+            }
+
+            // Normal window search
+            if total_legal_moves <= 1 || -score > new_a {
+                (score, stop) = if depth == max_depth - 1 {
+                    self.evaluate_captures(
+                        state,
+                        stop_flag,
+                        depth + 1,
+                        -maximizing_player,
+                        -b,
+                        -new_a,
+                    )
+                } else {
+                    self.search_internal(
+                        state,
+                        stop_flag,
+                        depth + 1,
+                        max_depth,
+                        true,
+                        -maximizing_player,
+                        -b,
+                        -new_a,
+                    )
+                };
+            }
 
             state.unapply_move(move_application);
 
@@ -504,7 +547,7 @@ impl Search {
 
         // If no valid moves are found, it means that the current position
         // is an end game (either stalemate or checkmate)
-        if !found_legal_moves {
+        if total_legal_moves == 0 {
             if state.is_king_attacked() {
                 if state.white_playing() == self.white_side {
                     return (
