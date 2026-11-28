@@ -7,7 +7,6 @@ use super::engine::performance::perft;
 use super::engine::search::Search;
 
 const INITIAL_FEN_NOTATION: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-const MAX_DEPTH: u8 = 10;
 
 /// Parses an argument of type T and validates it
 fn parse_arg<T: std::str::FromStr>(line_parts: &[&str], index: usize) -> Result<T, String> {
@@ -187,8 +186,7 @@ impl UciRunner {
                     }
                     "depth" => {
                         self.search
-                            .set_depth(parse_arg(&line_parts, index + 1).unwrap_or(MAX_DEPTH));
-                        self.search.set_infinite(false);
+                            .set_depth(parse_arg(&line_parts, index + 1).unwrap_or(u8::MAX));
                         index += 1;
                     }
                     "infinite" => {

@@ -11,7 +11,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-const BUDGETED_MOVE_TIME: u64 = 30_000;
+const DEFAULT_PLAYER_START_TIME: u64 = 30_000 * 60; // 30 mins
+const DEFAULT_MAX_MOVES: u64 = 45;
+const DEFAULT_MAX_MOVES_AFTER_LIMIT: u64 = 10;
 const MIN_SEARCH_BOUND: i16 = -31_000;
 const MAX_SEARCH_BOUND: i16 = 31_000;
 const CHECKMATE_SCORE: i16 = 25_000;
@@ -63,8 +65,8 @@ impl Search {
             binc: 0,
             movetime: 0,
             movestogo: 0,
-            depth: 0,
-            infinite: true,
+            depth: u8::MAX,
+            infinite: false,
 
             white_side: true,
             max_time: 0,
@@ -90,8 +92,8 @@ impl Search {
         self.binc = 0;
         self.movetime = 0;
         self.movestogo = 0;
-        self.depth = 0;
-        self.infinite = true;
+        self.depth = u8::MAX;
+        self.infinite = false;
     }
 
     /// Sets wtime input parameter
@@ -154,25 +156,29 @@ impl Search {
         let max_time = if self.movetime > 0 {
             // If a specific move time is provided, it uses that
             self.movetime
+        } else if self.infinite {
+            // If the search is infinite, then there is no time limit
+            u64::MAX
         } else {
-            let remaining_time = if state.white_playing() {
-                self.wtime
+            let total_moves = u64::from(state.full_move_number());
+            let remaining_moves = if self.movestogo > 0 {
+                self.movestogo
+            } else if total_moves < DEFAULT_MAX_MOVES {
+                DEFAULT_MAX_MOVES - total_moves
             } else {
-                self.btime
+                DEFAULT_MAX_MOVES_AFTER_LIMIT
             };
 
-            let portion = remaining_time / 20;
-
-            // Otherwise, it checks the remaining time for the player and uses the 5% of that
-            if self.infinite || remaining_time == 0 {
-                u64::MAX // If the search is infinite, the max time is high enough to represent that
-            } else if portion > BUDGETED_MOVE_TIME {
-                // If the portion if higher than a certain limit, it's capped to that limit
-                BUDGETED_MOVE_TIME
-            } else if portion == 0 {
-                1 // 1 millisecond is the absolute minimum
+            // If remaining time is provided for the current player, it use thats to determine
+            // a move time budget, otherwise use a default one
+            if state.white_playing() && self.wtime == 0 {
+                DEFAULT_PLAYER_START_TIME / DEFAULT_MAX_MOVES
+            } else if state.white_playing() && self.wtime > 0 {
+                (self.wtime + self.winc) / remaining_moves
+            } else if !state.white_playing() && self.btime == 0 {
+                DEFAULT_PLAYER_START_TIME / DEFAULT_MAX_MOVES
             } else {
-                portion
+                (self.btime + self.binc) / remaining_moves
             }
         };
 

@@ -177,6 +177,11 @@ impl State {
         self.half_move_clock
     }
 
+    /// Returns the current value of the full move number
+    pub fn full_move_number(&self) -> u16 {
+        self.full_move_number
+    }
+
     /// Returns the zobrist hash of the state
     pub fn zobrist_hash(&self) -> u64 {
         self.zobrist_hash
