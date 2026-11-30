@@ -158,7 +158,7 @@ impl Search {
         let max_time = if self.movetime > 0 {
             // If a specific move time is provided, it uses that
             self.movetime
-        } else if self.infinite {
+        } else if self.infinite || self.depth < u8::MAX {
             // If the search is infinite, then there is no time limit
             u64::MAX
         } else {
@@ -206,6 +206,8 @@ impl Search {
         // Uses iterative deepening to find the best move per depth.
         // If the search operations is stopped, it returns the best move already found.
         for depth in 1..=max_depth {
+            let loop_timer = Instant::now();
+
             // The internal search operation using negamax
             let (score, stop) = self.search_internal(
                 state,
@@ -291,6 +293,12 @@ impl Search {
             }
 
             best_move = self.pv[0];
+
+            // The next iteration is expected to take more than the available time, so the loop stops
+            if (u128::from(self.max_time) - elapsed.as_millis()) <= loop_timer.elapsed().as_millis()
+            {
+                break;
+            }
         }
 
         if best_move == Move::empty() {

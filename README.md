@@ -82,7 +82,7 @@ Moves use long algebraic (coordinate) notation, for example `e2e4` or `e7e8q` fo
 | `depth <n>`                | Search to this depth.                                                     |
 | `infinite`                 | Search until `stop` is received (or the maximum depth of 128 is reached). |
 
-Parameters not given fall back to defaults. With no limit at all, the engine assumes a 30 minute game. When it has a clock, it spends `(remaining time + increment) / remaining moves` on the move, where the remaining move count is `movestogo` if given, or otherwise estimated from a 45-move game model based on the move number.
+Parameters not given fall back to defaults. With no limit at all, the engine assumes a 30 minute game. When `depth` is given (and no `movetime`), the search runs to that depth with no time limit. When it has a clock, it spends `(remaining time + increment) / remaining moves` on the move, where the remaining move count is `movestogo` if given, or otherwise estimated from a 45-move game model based on the move number.
 
 While searching, the engine prints one `info` line per completed iteration of iterative deepening:
 
@@ -179,6 +179,8 @@ Together these reduce the effective branching factor from about 5 (plain alpha-b
 
 The engine allocates a time budget per move as described in [`go` parameters](#go-parameters) and uses it as a hard limit. The search stops as soon as the budget is spent and returns the best move from the last completed iteration.
 
+There is also a soft limit: after each completed iteration, the engine compares the time left in the budget with the time that iteration took. If the next iteration could not finish even if it took no longer than the last one, the search stops there instead of starting an iteration that would be aborted. This saves the time that an aborted iteration would waste. The result of the completed iteration is always kept.
+
 ### Parallel search (Lazy SMP)
 
 The engine uses [Lazy SMP](https://www.chessprogramming.org/Lazy_SMP), the simplest way to search in parallel. Every thread runs the same iterative-deepening search from the same root position, with its own copy of the state, killer moves, history table and principal variation. The only things they share are the transposition table and the stop flag. There is no work splitting: a thread that has already searched a subtree leaves its result in the table, and the other threads find it when they reach the same position, which gives them more cutoffs and better hash moves.
@@ -203,7 +205,7 @@ The unit tests cover bitboards, FEN parsing, notation, attack tables, magic bitb
 - **Helpers are identical.** Helper threads run the same search as the main thread, with no variation in start depth or move ordering, so they duplicate some work. They also use Rust's default thread stack size.
 - **No UCI options.** `setoption` is not supported, so there is no `Hash` option: the transposition table is fixed at 16 MiB.
 - **`go` parameters.** `searchmoves`, `nodes`, `mate` and `ponder` are not supported.
-- **Time management is basic.** The budget is a hard limit; there is no soft limit for starting a new iteration, no safety margin for GUI/network lag, and no early stop for forced mates or positions with a single legal move.
+- **Time management is basic.** There is no safety margin for GUI/network lag, no early stop for forced mates or positions with a single legal move, and the soft limit is a simple estimate (the next iteration is assumed to take no longer than the last one), so some iterations are still started and aborted. Each helper thread also applies the soft limit on its own timing.
 - **Evaluation.** Only material and piece-square tables are used: there is no king safety, pawn structure, mobility or NNUE.
 - **Search.** There is no static exchange evaluation (SEE), futility pruning, or aspiration windows.
 
