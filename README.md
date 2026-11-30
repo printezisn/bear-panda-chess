@@ -4,7 +4,7 @@ A UCI chess engine written from scratch in Rust, built to search as deep as poss
 
 The engine speaks the [UCI protocol](https://www.chessprogramming.org/UCI) on standard input and output, so it works with any UCI GUI (for example BanksiaGUI, Arena, or Cute Chess) and can be wrapped by bridges such as `lichess-bot`.
 
-On my development machine it searches about 11 million nodes per second on a single thread, and reaches depth 18 from the starting position in about two minutes.
+On my development machine it searches about 11 million nodes per second per thread. With a single thread it reaches depth 18 from the starting position in about two minutes. The search is multithreaded ([Lazy SMP](#parallel-search-lazy-smp)): in an early test with several threads, the same depth took about 25 seconds.
 
 ## Contents
 
@@ -15,7 +15,7 @@ On my development machine it searches about 11 million nodes per second on a sin
 - [Search techniques](#search-techniques)
 - [Evaluation](#evaluation)
 - [Testing](#testing)
-- [Known limitations](#known-limitations)
+- [Current limitations](#current-limitations)
 - [Further reading](#further-reading)
 
 ## Building
@@ -125,7 +125,9 @@ src/
 
 ### Threads and stopping
 
-`main` starts a thread that reads standard input. When it sees `stop`, it sets a shared atomic flag, and then forwards every line (including `stop`) to the main thread over a channel. The main thread runs the commands one at a time. The search checks the flag and its time limit regularly, so it can be interrupted while it is running. The search itself is single-threaded.
+`main` starts a thread that reads standard input. When it sees `stop`, it sets a shared atomic flag, and then forwards every line (including `stop`) to the main thread over a channel. The main thread runs the commands one at a time. The search checks the flag and its time limit regularly, so it can be interrupted while it is running.
+
+For each `go`, the engine starts helper threads that search the same position (see [Parallel search](#parallel-search-lazy-smp)). The thread that runs the command is the main search thread: it prints the `info` lines and returns the move. When it finishes, it sets the stop flag so the helpers quit, waits for all of them to finish, and only then prints `bestmove`. The number of threads is currently the constant `MAX_THREADS` in `src/uci.rs`.
 
 ### Board representation
 
@@ -141,7 +143,9 @@ Every position has a 64-bit [Zobrist hash](https://www.chessprogramming.org/Zobr
 
 ### Transposition table
 
-The [transposition table](https://www.chessprogramming.org/Transposition_Table) is a fixed-size table of 2^18 buckets. Each bucket holds four 16-byte entries and is aligned to a 64-byte cache line, for a total of 16 MiB. An entry stores the full hash (verified on every probe), the best move, the score, the depth and an age. The score type says whether it is exact, a lower bound or an upper bound. Replacement is by depth and age: within a bucket, the entry with the lowest `depth - 4 * age difference` is replaced, so old shallow entries go first. Mate scores are adjusted by ply when stored and loaded, so they stay correct when the same position is reached at a different distance from the root.
+The [transposition table](https://www.chessprogramming.org/Transposition_Table) is a fixed-size table of 2^18 buckets. Each bucket holds four 16-byte entries and is aligned to a 64-byte cache line, for a total of 16 MiB. An entry stores the position's hash (verified on every probe), the best move, the score, the depth and an age. The score type says whether it is exact, a lower bound or an upper bound. Replacement is by depth and age: within a bucket, the entry with the lowest `depth - 4 * age difference` is replaced, so old shallow entries go first. Mate scores are adjusted by ply when stored and loaded, so they stay correct when the same position is reached at a different distance from the root.
+
+The table is shared by all search threads and is lock-free (see [Shared Hash Table](https://www.chessprogramming.org/Shared_Hash_Table), which describes the technique). Each entry is stored as two 64-bit atomic integers: one holds the packed move, score, node type, depth and age, and the other holds the hash XORed with the first. A reader recomputes the hash by XORing the two words and compares it with the position's hash. If another thread was writing the entry at the same moment, the two words come from different writes, the recomputed hash is wrong, and the entry is treated as a miss. No locks or waiting are needed. The worst case is that an occasional entry is lost. All table methods take `&self`, and the age counter is an atomic that only the main thread increments, once per `go`.
 
 ## Search techniques
 
@@ -175,6 +179,12 @@ Together these reduce the effective branching factor from about 5 (plain alpha-b
 
 The engine allocates a time budget per move as described in [`go` parameters](#go-parameters) and uses it as a hard limit. The search stops as soon as the budget is spent and returns the best move from the last completed iteration.
 
+### Parallel search (Lazy SMP)
+
+The engine uses [Lazy SMP](https://www.chessprogramming.org/Lazy_SMP), the simplest way to search in parallel. Every thread runs the same iterative-deepening search from the same root position, with its own copy of the state, killer moves, history table and principal variation. The only things they share are the transposition table and the stop flag. There is no work splitting: a thread that has already searched a subtree leaves its result in the table, and the other threads find it when they reach the same position, which gives them more cutoffs and better hash moves.
+
+Only the main thread prints `info` lines and chooses the move, so the `nodes` and `nps` values in `info` count the main thread only. The helper threads exist to fill the table. In my tests the main thread reaches a given depth several times faster with helpers than alone, although time-to-depth overstates the gain in playing strength.
+
 ## Evaluation
 
 The static evaluation is the [PeSTO](https://www.chessprogramming.org/PeSTO's_Evaluation_Function) function: material plus [piece-square tables](https://www.chessprogramming.org/Piece-Square_Tables), with separate middlegame and endgame values for every piece and square. The two scores are blended with a [tapered evaluation](https://www.chessprogramming.org/Tapered_Eval) based on the amount of material left on the board (the game phase). The score is updated incrementally in make/unmake instead of being recomputed from scratch at every node. Values are in centipawns (a pawn is roughly 100).
@@ -189,7 +199,8 @@ The unit tests cover bitboards, FEN parsing, notation, attack tables, magic bitb
 
 ## Current limitations
 
-- **Single-threaded.** Only one search thread is used.
+- **Fixed thread count.** The number of search threads is the constant `MAX_THREADS` (4), and there is no `Threads` option.
+- **Helpers are identical.** Helper threads run the same search as the main thread, with no variation in start depth or move ordering, so they duplicate some work. They also use Rust's default thread stack size.
 - **No UCI options.** `setoption` is not supported, so there is no `Hash` option: the transposition table is fixed at 16 MiB.
 - **`go` parameters.** `searchmoves`, `nodes`, `mate` and `ponder` are not supported.
 - **Time management is basic.** The budget is a hard limit; there is no soft limit for starting a new iteration, no safety margin for GUI/network lag, and no early stop for forced mates or positions with a single legal move.
@@ -201,7 +212,7 @@ The unit tests cover bitboards, FEN parsing, notation, attack tables, magic bitb
 Most of the techniques above are described on the [Chess Programming Wiki](https://www.chessprogramming.org):
 
 - [Bitboards](https://www.chessprogramming.org/Bitboards), [Magic Bitboards](https://www.chessprogramming.org/Magic_Bitboards), [Perft](https://www.chessprogramming.org/Perft), [Forsyth-Edwards Notation](https://www.chessprogramming.org/Forsyth-Edwards_Notation)
-- [Zobrist Hashing](https://www.chessprogramming.org/Zobrist_Hashing), [Transposition Table](https://www.chessprogramming.org/Transposition_Table)
+- [Zobrist Hashing](https://www.chessprogramming.org/Zobrist_Hashing), [Transposition Table](https://www.chessprogramming.org/Transposition_Table), [Shared Hash Table](https://www.chessprogramming.org/Shared_Hash_Table), [Lazy SMP](https://www.chessprogramming.org/Lazy_SMP)
 - [Negamax](https://www.chessprogramming.org/Negamax), [Alpha-Beta](https://www.chessprogramming.org/Alpha-Beta), [Iterative Deepening](https://www.chessprogramming.org/Iterative_Deepening), [Quiescence Search](https://www.chessprogramming.org/Quiescence_Search)
 - [Move Ordering](https://www.chessprogramming.org/Move_Ordering), [Killer Heuristic](https://www.chessprogramming.org/Killer_Heuristic), [History Heuristic](https://www.chessprogramming.org/History_Heuristic)
 - [Null Move Pruning](https://www.chessprogramming.org/Null_Move_Pruning), [Reverse Futility Pruning](https://www.chessprogramming.org/Reverse_Futility_Pruning), [Delta Pruning](https://www.chessprogramming.org/Delta_Pruning), [Late Move Reductions](https://www.chessprogramming.org/Late_Move_Reductions), [Principal Variation Search](https://www.chessprogramming.org/Principal_Variation_Search)

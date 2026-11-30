@@ -1,12 +1,18 @@
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::thread;
+use std::thread::JoinHandle;
 
 use super::chessboard::notation::{algebraic_move_to_indexes, indexes_to_algebraic_move};
 use super::chessboard::piece_move::Move;
 use super::chessboard::state::State;
 use super::engine::performance::perft;
 use super::engine::search::Search;
+use super::engine::transposition_table::TranspositionTable;
 
 const INITIAL_FEN_NOTATION: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const MAX_THREADS: u8 = 4;
 
 /// Parses an argument of type T and validates it
 fn parse_arg<T: std::str::FromStr>(line_parts: &[&str], index: usize) -> Result<T, String> {
@@ -50,6 +56,7 @@ fn combine_args(
 pub struct UciRunner {
     state: State,
     search: Search,
+    transposition_table: Arc<TranspositionTable>,
 }
 
 impl UciRunner {
@@ -58,11 +65,12 @@ impl UciRunner {
         Self {
             state: State::from_fen_notation(INITIAL_FEN_NOTATION).unwrap(),
             search: Search::new(),
+            transposition_table: Arc::new(TranspositionTable::new()),
         }
     }
 
     /// Parses a line and runs the required command
-    pub fn run(&mut self, line: &str, stop_flag: &AtomicBool) -> Result<bool, String> {
+    pub fn run(&mut self, line: &str, stop_flag: &Arc<AtomicBool>) -> Result<bool, String> {
         let line_parts: Vec<&str> = line.split_whitespace().collect();
 
         if line_parts.is_empty() {
@@ -80,6 +88,7 @@ impl UciRunner {
         } else if line_parts[0] == "ucinewgame" {
             self.state = State::from_fen_notation(INITIAL_FEN_NOTATION).unwrap();
             self.search = Search::new();
+            self.transposition_table = Arc::new(TranspositionTable::new());
         } else if line_parts[0] == "d" {
             self.state.print_bitboard();
             println!();
@@ -198,9 +207,34 @@ impl UciRunner {
                 index += 1;
             }
 
-            let mut state = self.state.clone();
+            self.transposition_table.bump_current_age();
 
-            let result = self.search.search(&mut state, stop_flag);
+            // Runs Lazy SMP
+            let mut join_handles = Vec::<JoinHandle<_>>::new();
+            for _ in 0..MAX_THREADS - 1 {
+                let mut state = self.state.clone();
+                let mut search = self.search.clone();
+                let transposition_table = Arc::clone(&self.transposition_table);
+                let stop_flag_clone = Arc::clone(stop_flag);
+
+                join_handles.push(thread::spawn(move || {
+                    search.search(&mut state, &transposition_table, false, &stop_flag_clone);
+                }));
+            }
+
+            let mut state = self.state.clone();
+            let result = self
+                .search
+                .search(&mut state, &self.transposition_table, true, stop_flag);
+
+            // Wait for all threads to finish
+            stop_flag.store(true, Ordering::Relaxed);
+            for join_handle in join_handles {
+                if let Err(err) = join_handle.join() {
+                    return Err(format!("An error occured: {err:?}"));
+                }
+            }
+
             match result {
                 Some(best_move) => {
                     println!(

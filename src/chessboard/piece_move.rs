@@ -44,6 +44,16 @@ impl Move {
         }
     }
 
+    /// Creates a move instance from an integer representation
+    pub fn from_value(value: u16) -> Self {
+        Self { value }
+    }
+
+    /// Returns the integer representation of the move
+    pub fn value(self) -> u16 {
+        self.value
+    }
+
     /// Returns the origin square of the move
     pub fn origin_square(self) -> u8 {
         (self.value & 63) as u8

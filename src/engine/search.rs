@@ -51,8 +51,6 @@ pub struct Search {
 
     killer_moves: [Move; MAX_DEPTH * 2],
     historical_cutoff_scores: [i16; 8192],
-
-    transposition_table: TranspositionTable,
 }
 
 impl Search {
@@ -79,8 +77,6 @@ impl Search {
 
             killer_moves: [Move::empty(); MAX_DEPTH * 2],
             historical_cutoff_scores: [0; 8192],
-
-            transposition_table: TranspositionTable::new(),
         }
     }
 
@@ -144,7 +140,13 @@ impl Search {
 
 impl Search {
     /// Searches for the best move in a specific state
-    pub fn search(&mut self, state: &mut State, stop_flag: &AtomicBool) -> Option<Move> {
+    pub fn search(
+        &mut self,
+        state: &mut State,
+        transposition_table: &TranspositionTable,
+        report: bool,
+        stop_flag: &AtomicBool,
+    ) -> Option<Move> {
         // To keep things simple, it sets a max depth even if search is infinite. It's high enough
         // and makes it look like it's infinite.
         let max_depth = if self.infinite || self.depth > MAX_DEPTH as u8 {
@@ -201,15 +203,13 @@ impl Search {
             *score >>= 1;
         }
 
-        // Increase age in transposition table. This helps age out and remove old stale positions.
-        self.transposition_table.bump_current_age();
-
         // Uses iterative deepening to find the best move per depth.
         // If the search operations is stopped, it returns the best move already found.
         for depth in 1..=max_depth {
             // The internal search operation using negamax
             let (score, stop) = self.search_internal(
                 state,
+                transposition_table,
                 stop_flag,
                 0,
                 depth,
@@ -237,49 +237,51 @@ impl Search {
             }
             self.last_pv_len = self.pv_len[0];
 
-            let pv_str = self
-                .last_pv
-                .iter()
-                .take(self.pv_len[0])
-                .map(|player_move| {
-                    indexes_to_algebraic_move(
-                        player_move.origin_square(),
-                        player_move.destination_square(),
-                        player_move.is_promotion(),
-                        player_move.promotion_piece_type(),
-                    )
-                    .unwrap()
-                })
-                .collect::<Vec<String>>()
-                .join(" ");
+            if report {
+                let pv_str = self
+                    .last_pv
+                    .iter()
+                    .take(self.pv_len[0])
+                    .map(|player_move| {
+                        indexes_to_algebraic_move(
+                            player_move.origin_square(),
+                            player_move.destination_square(),
+                            player_move.is_promotion(),
+                            player_move.promotion_piece_type(),
+                        )
+                        .unwrap()
+                    })
+                    .collect::<Vec<String>>()
+                    .join(" ");
 
-            if score >= CHECKMATE_SCORE - 1000 {
-                println!(
-                    "info depth {depth} score mate {} nodes {} time {:?} nps {} pv {}",
-                    (self.pv_len[0] + 1).div_ceil(2),
-                    self.nodes_searched,
-                    elapsed.as_millis(),
-                    nps,
-                    pv_str
-                );
-            } else if score <= -CHECKMATE_SCORE + 1000 {
-                println!(
-                    "info depth {depth} score mate -{} nodes {} time {:?} nps {} pv {}",
-                    self.pv_len[0].div_ceil(2),
-                    self.nodes_searched,
-                    elapsed.as_millis(),
-                    nps,
-                    pv_str
-                );
-            } else {
-                println!(
-                    "info depth {depth} score cp {} nodes {} time {:?} nps {} pv {}",
-                    score,
-                    self.nodes_searched,
-                    elapsed.as_millis(),
-                    nps,
-                    pv_str
-                );
+                if score >= CHECKMATE_SCORE - 1000 {
+                    println!(
+                        "info depth {depth} score mate {} nodes {} time {:?} nps {} pv {}",
+                        (self.pv_len[0] + 1).div_ceil(2),
+                        self.nodes_searched,
+                        elapsed.as_millis(),
+                        nps,
+                        pv_str
+                    );
+                } else if score <= -CHECKMATE_SCORE + 1000 {
+                    println!(
+                        "info depth {depth} score mate -{} nodes {} time {:?} nps {} pv {}",
+                        self.pv_len[0].div_ceil(2),
+                        self.nodes_searched,
+                        elapsed.as_millis(),
+                        nps,
+                        pv_str
+                    );
+                } else {
+                    println!(
+                        "info depth {depth} score cp {} nodes {} time {:?} nps {} pv {}",
+                        score,
+                        self.nodes_searched,
+                        elapsed.as_millis(),
+                        nps,
+                        pv_str
+                    );
+                }
             }
 
             // If the search operation is stopped or the time limit has been reached, it
@@ -301,6 +303,7 @@ impl Search {
     fn search_internal(
         &mut self,
         state: &mut State,
+        transposition_table: &TranspositionTable,
         stop_flag: &AtomicBool,
         depth: u8,
         max_depth: u8,
@@ -331,7 +334,7 @@ impl Search {
         let exceeded_half_clock_limit = depth > 0 && state.half_move_clock() >= 100;
         let mut hash_move = Move::empty();
         if !exceeded_half_clock_limit {
-            let existing_search_node = self.transposition_table.find(state.zobrist_hash());
+            let existing_search_node = transposition_table.find(state.zobrist_hash());
             if let Some(node) = existing_search_node {
                 hash_move = node.best_move;
                 if depth > 0 && (max_depth - depth) <= node.depth {
@@ -385,6 +388,7 @@ impl Search {
             let move_application = state.apply_null_move();
             let (score, stop) = self.search_internal(
                 state,
+                transposition_table,
                 stop_flag,
                 depth + 1,
                 max_depth - NULL_MOVE_PRUNING_MAX_DEPTH,
@@ -478,6 +482,7 @@ impl Search {
                 } else {
                     self.search_internal(
                         state,
+                        transposition_table,
                         stop_flag,
                         depth + 1,
                         reduced_max_depth,
@@ -508,6 +513,7 @@ impl Search {
                 } else {
                     self.search_internal(
                         state,
+                        transposition_table,
                         stop_flag,
                         depth + 1,
                         max_depth,
@@ -587,8 +593,8 @@ impl Search {
         }
 
         // Store the position's best move in the transposition table, for later searches
-        self.transposition_table.insert(TranspositionTableNode {
-            age: self.transposition_table.current_age(),
+        transposition_table.insert(TranspositionTableNode {
+            age: transposition_table.current_age(),
             depth: max_depth - depth,
             node_type: if value <= a {
                 TranspositionTableNodeType::UpperBound
