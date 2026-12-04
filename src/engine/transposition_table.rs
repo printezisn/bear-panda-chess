@@ -4,8 +4,6 @@ use std::sync::atomic::Ordering;
 
 use super::super::chessboard::piece_move::Move;
 
-const MAX_BITS: u64 = 18;
-const TABLE_SIZE: usize = 2_usize.pow(MAX_BITS as u32);
 const AGE_WEIGHT: i16 = 4;
 
 /// Indicates the kind of score found for the node's state
@@ -173,19 +171,27 @@ impl TranspositionTableBuckets {
 pub struct TranspositionTable {
     table: Vec<TranspositionTableBuckets>,
     current_age: AtomicU8,
+    table_size: usize,
 }
 
 impl TranspositionTable {
     /// Creates a new instance
-    pub fn new() -> Self {
-        let mut table = Vec::with_capacity(TABLE_SIZE);
-        for _ in 0..TABLE_SIZE {
+    pub fn new(table_size_in_mb: usize) -> Self {
+        let table_size = if (1..=1024).contains(&table_size_in_mb) {
+            1 << (table_size_in_mb * 1024 * 1024 / size_of::<TranspositionTableBuckets>()).ilog2()
+        } else {
+            1 << (16 * 1024 * 1024 / size_of::<TranspositionTableBuckets>()).ilog2()
+        };
+
+        let mut table = Vec::with_capacity(table_size);
+        for _ in 0..table_size {
             table.push(TranspositionTableBuckets::new());
         }
 
         Self {
             table,
             current_age: AtomicU8::new(0),
+            table_size,
         }
     }
 
@@ -201,13 +207,13 @@ impl TranspositionTable {
 
     /// Tries to find an return an existing position with the specified hash
     pub fn find(&self, state_zobrist_hash: u64) -> Option<TranspositionTableNode> {
-        let index = state_zobrist_hash as usize & (TABLE_SIZE - 1);
+        let index = state_zobrist_hash as usize & (self.table_size - 1);
         self.table[index].find(state_zobrist_hash)
     }
 
     /// Inserts a new position into the transposition table
     pub fn insert(&self, node: TranspositionTableNode) {
-        let index = node.state_zobrist_hash as usize & (TABLE_SIZE - 1);
+        let index = node.state_zobrist_hash as usize & (self.table_size - 1);
         self.table[index].insert(node);
     }
 }
@@ -519,7 +525,7 @@ mod tests {
 
     #[test]
     fn test_transposition_table() {
-        let transposition_table = TranspositionTable::new();
+        let transposition_table = TranspositionTable::new(16);
         let node = TranspositionTableNode {
             state_zobrist_hash: 1,
             age: transposition_table.current_age(),

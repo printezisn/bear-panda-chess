@@ -60,14 +60,26 @@ Invalid commands are reported on standard error and do not stop the engine.
 
 | Command                          | Behaviour                                                                                                    |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `uci`                            | Prints `id name`, `id author` and `uciok`.                                                                   |
-| `isready`                        | Prints `readyok`.                                                                                            |
-| `ucinewgame`                     | Resets the position to the starting position and clears the search state, including the transposition table. |
+| `uci`                            | Prints `id name`, `id author`, the supported options (see below) and `uciok`.                                |
+| `isready`                        | Prints `readyok`. It is answered immediately, even while a search is running.                                |
+| `ucinewgame`                     | Resets the position to the starting position and clears the search state, including the transposition table (which keeps the configured `Hash` size). |
+| `setoption name <id> [value <x>]` | Sets an option (see below). Unknown options are ignored.                                                     |
 | `position startpos [moves ...]`  | Sets the starting position and plays the listed moves.                                                       |
 | `position fen <fen> [moves ...]` | Sets a position from a FEN string (all six fields are required) and plays the listed moves.                  |
 | `go ...`                         | Starts a search and prints `bestmove` when it ends (see below).                                              |
 | `stop`                           | Stops the current search. The best move found so far is returned.                                            |
-| `quit`                           | Exits the engine.                                                                                            |
+| `quit`                           | Exits the engine. It also stops a running search first.                                                      |
+
+### Options
+
+| Option          | Type   | Default | Range   | Meaning |
+| --------------- | ------ | ------- | ------- | ------- |
+| `Hash`          | spin   | 16      | 1-1024  | Transposition table size in MiB. The table always has a power-of-two number of buckets, so the size is rounded down (for example 100 MiB becomes 64 MiB). Changing it allocates a new, empty table. |
+| `Threads`       | spin   | 4       | 1-16    | Number of search threads (the main thread plus helpers). |
+| `Clear Hash`    | button |         |         | Empties the transposition table. |
+| `Move Overhead` | spin   | 100     | 0-10000 | Milliseconds subtracted from the time budget of every move, to allow for GUI and network lag. The remaining budget never goes below 10 ms. It does not apply to `infinite` or `depth` searches. |
+
+A value outside the range falls back to the default. Option names are case-sensitive.
 
 Moves use long algebraic (coordinate) notation, for example `e2e4` or `e7e8q` for a promotion. A move that is not legal in the current position is rejected.
 
@@ -125,9 +137,9 @@ src/
 
 ### Threads and stopping
 
-`main` starts a thread that reads standard input. When it sees `stop`, it sets a shared atomic flag, and then forwards every line (including `stop`) to the main thread over a channel. The main thread runs the commands one at a time. The search checks the flag and its time limit regularly, so it can be interrupted while it is running.
+`main` starts a thread that reads standard input. It forwards commands to the main thread over a channel, and the main thread runs them one at a time. A few commands are handled directly by the input thread so they work during a search: `stop` sets a shared atomic flag, `isready` is answered immediately, and `quit` sets the flag and is then processed in order. The flag is only honoured while a `go` is pending or running, and it is cleared when a new `go` is received. The search checks the flag and its time limit regularly, so it can be interrupted while it is running.
 
-For each `go`, the engine starts helper threads that search the same position (see [Parallel search](#parallel-search-lazy-smp)). The thread that runs the command is the main search thread: it prints the `info` lines and returns the move. When it finishes, it sets the stop flag so the helpers quit, waits for all of them to finish, and only then prints `bestmove`. The number of threads is currently the constant `MAX_THREADS` in `src/uci.rs`.
+For each `go`, the engine starts helper threads that search the same position (see [Parallel search](#parallel-search-lazy-smp)). The thread that runs the command is the main search thread: it prints the `info` lines and returns the move. When it finishes, it sets the stop flag so the helpers quit, waits for all of them to finish, and only then prints `bestmove`. The number of threads comes from the `Threads` option.
 
 ### Board representation
 
@@ -143,7 +155,7 @@ Every position has a 64-bit [Zobrist hash](https://www.chessprogramming.org/Zobr
 
 ### Transposition table
 
-The [transposition table](https://www.chessprogramming.org/Transposition_Table) is a fixed-size table of 2^18 buckets. Each bucket holds four 16-byte entries and is aligned to a 64-byte cache line, for a total of 16 MiB. An entry stores the position's hash (verified on every probe), the best move, the score, the depth and an age. The score type says whether it is exact, a lower bound or an upper bound. Replacement is by depth and age: within a bucket, the entry with the lowest `depth - 4 * age difference` is replaced, so old shallow entries go first. Mate scores are adjusted by ply when stored and loaded, so they stay correct when the same position is reached at a different distance from the root.
+The [transposition table](https://www.chessprogramming.org/Transposition_Table) has a fixed size, set by the `Hash` option (16 MiB by default, which is 2^18 buckets). Each bucket holds four 16-byte entries and is aligned to a 64-byte cache line, and the number of buckets is a power of two. An entry stores the position's hash (verified on every probe), the best move, the score, the depth and an age. The score type says whether it is exact, a lower bound or an upper bound. Replacement is by depth and age: within a bucket, the entry with the lowest `depth - 4 * age difference` is replaced, so old shallow entries go first. Mate scores are adjusted by ply when stored and loaded, so they stay correct when the same position is reached at a different distance from the root.
 
 The table is shared by all search threads and is lock-free (see [Shared Hash Table](https://www.chessprogramming.org/Shared_Hash_Table), which describes the technique). Each entry is stored as two 64-bit atomic integers: one holds the packed move, score, node type, depth and age, and the other holds the hash XORed with the first. A reader recomputes the hash by XORing the two words and compares it with the position's hash. If another thread was writing the entry at the same moment, the two words come from different writes, the recomputed hash is wrong, and the entry is treated as a miss. No locks or waiting are needed. The worst case is that an occasional entry is lost. All table methods take `&self`, and the age counter is an atomic that only the main thread increments, once per `go`.
 
@@ -201,9 +213,8 @@ The unit tests cover bitboards, FEN parsing, notation, attack tables, magic bitb
 
 ## Current limitations
 
-- **Fixed thread count.** The number of search threads is the constant `MAX_THREADS` (4), and there is no `Threads` option.
 - **Helpers are identical.** Helper threads run the same search as the main thread, with no variation in start depth or move ordering, so they duplicate some work. They also use Rust's default thread stack size.
-- **No UCI options.** `setoption` is not supported, so there is no `Hash` option: the transposition table is fixed at 16 MiB.
+- **Options.** Only `Hash`, `Threads`, `Clear Hash` and `Move Overhead` exist. Out-of-range values fall back to the default instead of being clamped, option names are case-sensitive, and changing `Hash` or clearing it allocates a new table, which is slow for large sizes.
 - **`go` parameters.** `searchmoves`, `nodes`, `mate` and `ponder` are not supported.
 - **Time management is basic.** There is no safety margin for GUI/network lag, no early stop for forced mates or positions with a single legal move, and the soft limit is a simple estimate (the next iteration is assumed to take no longer than the last one), so some iterations are still started and aborted. Each helper thread also applies the soft limit on its own timing.
 - **Evaluation.** Only material and piece-square tables are used: there is no king safety, pawn structure, mobility or NNUE.

@@ -40,6 +40,8 @@ pub struct Search {
     depth: u8,
     infinite: bool,
 
+    move_overhead: u64,
+
     white_side: bool,
     max_time: u64,
     nodes_searched: u64,
@@ -55,7 +57,7 @@ pub struct Search {
 
 impl Search {
     /// Creates a new search instance
-    pub fn new() -> Self {
+    pub fn new(move_overhead: u64) -> Self {
         Search {
             wtime: 0,
             btime: 0,
@@ -65,6 +67,8 @@ impl Search {
             movestogo: 0,
             depth: u8::MAX,
             infinite: false,
+
+            move_overhead,
 
             white_side: true,
             max_time: 0,
@@ -132,6 +136,11 @@ impl Search {
         self.infinite = infinite;
     }
 
+    /// Sets the move overhead
+    pub fn set_move_overhead(&mut self, move_overhead: u64) {
+        self.move_overhead = move_overhead;
+    }
+
     /// Checks if the max time has been exceeded
     pub fn time_passed(&self) -> bool {
         self.timer.elapsed().as_millis() > u128::from(self.max_time)
@@ -155,7 +164,7 @@ impl Search {
             self.depth
         };
 
-        let max_time = if self.movetime > 0 {
+        let mut max_time = if self.movetime > 0 {
             // If a specific move time is provided, it uses that
             self.movetime
         } else if self.infinite || self.depth < u8::MAX {
@@ -182,6 +191,11 @@ impl Search {
             } else {
                 (self.btime + self.binc) / remaining_moves
             }
+        };
+        max_time = if max_time > self.move_overhead {
+            (max_time - self.move_overhead).max(10)
+        } else {
+            10
         };
 
         let mut best_move = Move::empty();
