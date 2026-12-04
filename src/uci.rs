@@ -1,6 +1,8 @@
+use std::io::{self, BufRead};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use std::thread;
 use std::thread::JoinHandle;
 
@@ -66,6 +68,75 @@ impl UciRunner {
             state: State::from_fen_notation(INITIAL_FEN_NOTATION).unwrap(),
             search: Search::new(),
             transposition_table: Arc::new(TranspositionTable::new()),
+        }
+    }
+
+    /// Reads commands from standard input
+    pub fn read(&mut self) {
+        let (sx, rx) = mpsc::channel::<(String, bool)>();
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_flag_input_clone = Arc::clone(&stop_flag);
+        let running_go = Arc::new(AtomicBool::new(false));
+        let running_go_input_clone = Arc::clone(&running_go);
+
+        // Thread that waits for input
+        thread::spawn(move || {
+            let stdin = io::stdin();
+
+            for result in stdin.lock().lines() {
+                if let Ok(line) = result {
+                    let line_parts = line.split_whitespace().collect::<Vec<&str>>();
+
+                    if line_parts.is_empty() {
+                        continue;
+                    }
+
+                    if line_parts[0] == "stop" && running_go_input_clone.load(Ordering::Relaxed) {
+                        stop_flag_input_clone.store(true, Ordering::Relaxed);
+                        continue;
+                    }
+                    if line_parts[0] == "isready" && running_go_input_clone.load(Ordering::Relaxed)
+                    {
+                        println!("readyok");
+                        continue;
+                    }
+                    if line_parts[0] == "quit" && running_go_input_clone.load(Ordering::Relaxed) {
+                        stop_flag_input_clone.store(true, Ordering::Relaxed);
+                    }
+                    if line_parts[0] == "go" {
+                        stop_flag_input_clone.store(false, Ordering::Relaxed);
+                        running_go_input_clone.store(true, Ordering::Relaxed);
+                    }
+
+                    let is_go = line_parts[0] == "go";
+
+                    if let Err(err) = sx.send((line, is_go)) {
+                        running_go_input_clone.store(false, Ordering::Relaxed);
+                        eprintln!("An error occured: {err:?}");
+                    }
+                } else {
+                    if let Err(err) = sx.send(("quit".to_string(), false)) {
+                        eprintln!("An error occured: {err:?}");
+                    }
+
+                    break;
+                }
+            }
+        });
+
+        for (line, is_go) in rx {
+            let result = self.run(line.as_str(), &stop_flag);
+            if is_go {
+                running_go.store(false, Ordering::Relaxed);
+            }
+
+            if let Ok(outcome) = result
+                && !outcome
+            {
+                break;
+            } else if let Err(err) = result {
+                eprintln!("{err}");
+            }
         }
     }
 

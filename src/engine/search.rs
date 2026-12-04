@@ -326,7 +326,7 @@ impl Search {
         // In that case, the whole search process ends and returns the best move
         // already discovered
         self.nodes_searched += 1;
-        if self.nodes_searched % 4096 == 0
+        if self.nodes_searched.is_multiple_of(4096)
             && (stop_flag.load(Ordering::Relaxed) || self.time_passed())
         {
             return (0, true);
@@ -639,7 +639,7 @@ impl Search {
         // In that case, the whole search process ends and returns the best move
         // already discovered
         self.nodes_searched += 1;
-        if self.nodes_searched % 4096 == 0
+        if self.nodes_searched.is_multiple_of(4096)
             && (stop_flag.load(Ordering::Relaxed) || self.time_passed())
         {
             return (0, true);
