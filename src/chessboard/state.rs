@@ -3,9 +3,11 @@ use super::zobrist::ZOBRIST_EN_PASSANT_NUMBERS;
 use super::zobrist::ZOBRIST_PLAYER_NUMBERS;
 use super::zobrist::ZOBRIST_SQUARE_NUMBERS;
 
-use super::pesto::END_GAME_PIECE_SCORES;
-use super::pesto::GAME_PHASE_INC;
-use super::pesto::MIDDLE_GAME_PIECE_SCORES;
+use super::evaluation::pesto::END_GAME_PIECE_SCORES;
+use super::evaluation::pesto::GAME_PHASE_INC;
+use super::evaluation::pesto::MIDDLE_GAME_PIECE_SCORES;
+
+use super::evaluation::pawn::evaluate_pawns;
 
 use super::leaper_attacks::BLACK_PAWN_ATTACKS;
 use super::leaper_attacks::KING_ATTACKS;
@@ -209,7 +211,32 @@ impl State {
 
         let end_game_phase = 24 - middle_game_phase;
 
-        ((middle_game_score * middle_game_phase + end_game_score * end_game_phase) / 24) as i16
+        let mut score =
+            ((middle_game_score * middle_game_phase + end_game_score * end_game_phase) / 24) as i16;
+
+        if white_side {
+            score += evaluate_pawns(
+                self.piece_bitboard[Piece::WhitePawn as usize],
+                self.piece_bitboard[Piece::BlackPawn as usize],
+                true,
+            ) - evaluate_pawns(
+                self.piece_bitboard[Piece::BlackPawn as usize],
+                self.piece_bitboard[Piece::WhitePawn as usize],
+                false,
+            );
+        } else {
+            score += evaluate_pawns(
+                self.piece_bitboard[Piece::BlackPawn as usize],
+                self.piece_bitboard[Piece::WhitePawn as usize],
+                false,
+            ) - evaluate_pawns(
+                self.piece_bitboard[Piece::WhitePawn as usize],
+                self.piece_bitboard[Piece::BlackPawn as usize],
+                true,
+            );
+        }
+
+        score
     }
 
     /// Indicates if the current player is the white
