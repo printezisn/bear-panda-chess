@@ -13,7 +13,7 @@ use std::time::Instant;
 
 const DEFAULT_PLAYER_START_TIME: u64 = 30_000 * 60; // 30 mins
 const DEFAULT_MAX_MOVES: u64 = 45;
-const DEFAULT_MAX_MOVES_AFTER_LIMIT: u64 = 10;
+const DEFAULT_MAX_MOVES_AFTER_LIMIT: u64 = 20;
 const MIN_SEARCH_BOUND: i16 = -31_000;
 const MAX_SEARCH_BOUND: i16 = 31_000;
 const CHECKMATE_SCORE: i16 = 25_000;
@@ -182,7 +182,7 @@ impl Search {
 
             // If remaining time is provided for the current player, it use thats to determine
             // a move time budget, otherwise use a default one
-            if state.white_playing() && self.wtime == 0 {
+            let time = if state.white_playing() && self.wtime == 0 {
                 DEFAULT_PLAYER_START_TIME / DEFAULT_MAX_MOVES
             } else if state.white_playing() && self.wtime > 0 {
                 (self.wtime + self.winc) / remaining_moves
@@ -190,7 +190,10 @@ impl Search {
                 DEFAULT_PLAYER_START_TIME / DEFAULT_MAX_MOVES
             } else {
                 (self.btime + self.binc) / remaining_moves
-            }
+            };
+
+            // Budget half the time in the first moves
+            if total_moves <= 10 { time / 2 } else { time }
         };
         max_time = if max_time > self.move_overhead {
             (max_time - self.move_overhead).max(10)
