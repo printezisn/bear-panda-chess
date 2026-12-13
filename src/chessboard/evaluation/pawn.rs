@@ -118,16 +118,11 @@ static SQUARE_FORWARD_MASKS: [Bitboard; 64] = calculate_square_forward_masks();
 static SQUARE_BACKWARD_MASKS: [Bitboard; 64] = calculate_square_backward_masks();
 
 /// Evaluates the pawns of a state and returns a score
-pub fn evaluate_pawns(
-    pawn_occupancy: Bitboard,
-    opposite_pawn_occupancy: Bitboard,
-    white_side: bool,
-) -> i16 {
+pub fn evaluate_pawns(pawn_occupancy: Bitboard, white_side: bool) -> i16 {
     let mut score = 0_i16;
     let mut bitboard = pawn_occupancy;
 
     while let Some(square) = bitboard.least_significant_set_bit() {
-        let rank = square >> 3;
         let file = square as usize & 7;
 
         let has_pawns_in_front = if white_side {
@@ -154,25 +149,6 @@ pub fn evaluate_pawns(
         // Isolated pawns
         if pawn_occupancy.and(ADJACENT_FILE_MASKS[file]).value() == 0 {
             score -= 10;
-        }
-
-        // Passed pawns
-        if white_side
-            && opposite_pawn_occupancy
-                .and(SQUARE_FORWARD_MASKS[square as usize])
-                .value()
-                == 0
-            && !has_pawns_in_front
-        {
-            score += 10 * rank as i16;
-        } else if !white_side
-            && opposite_pawn_occupancy
-                .and(SQUARE_BACKWARD_MASKS[square as usize])
-                .value()
-                == 0
-            && !has_pawns_in_front
-        {
-            score += 10 * (7 - rank) as i16;
         }
 
         bitboard = bitboard.unset_least_significant_set_bit();
@@ -210,8 +186,7 @@ mod tests {
     #[test]
     fn test_double_pawn_score() {
         let pawn_occupancy = Bitboard::new(0).set(10).set(19).set(27).set(35);
-        let opposite_pawn_occupancy = Bitboard::new(0).set(50).set(51).set(52);
-        let score = evaluate_pawns(pawn_occupancy, opposite_pawn_occupancy, true);
+        let score = evaluate_pawns(pawn_occupancy, true);
 
         assert_eq!(score, -40);
     }
@@ -219,45 +194,8 @@ mod tests {
     #[test]
     fn test_isolated_pawn_score() {
         let pawn_occupancy = Bitboard::new(0).set(10).set(12);
-        let opposite_pawn_occupancy = Bitboard::new(0).set(50).set(52);
-        let score = evaluate_pawns(pawn_occupancy, opposite_pawn_occupancy, true);
+        let score = evaluate_pawns(pawn_occupancy, true);
 
         assert_eq!(score, -20);
-    }
-
-    #[test]
-    fn test_passed_white_pawn_score() {
-        let pawn_occupancy = Bitboard::new(0).set(18).set(11);
-        let opposite_pawn_occupancy = Bitboard::new(0).set(52);
-        let score = evaluate_pawns(pawn_occupancy, opposite_pawn_occupancy, true);
-
-        assert_eq!(score, 20);
-    }
-
-    #[test]
-    fn test_passed_white_pawn_with_double_pawn_score() {
-        let pawn_occupancy = Bitboard::new(0).set(18).set(11).set(26);
-        let opposite_pawn_occupancy = Bitboard::new(0).set(52);
-        let score = evaluate_pawns(pawn_occupancy, opposite_pawn_occupancy, true);
-
-        assert_eq!(score, 10);
-    }
-
-    #[test]
-    fn test_passed_black_pawn_score() {
-        let pawn_occupancy = Bitboard::new(0).set(42).set(43);
-        let opposite_pawn_occupancy = Bitboard::new(0).set(12);
-        let score = evaluate_pawns(pawn_occupancy, opposite_pawn_occupancy, false);
-
-        assert_eq!(score, 20);
-    }
-
-    #[test]
-    fn test_passed_black_pawn_with_double_pawn_score() {
-        let pawn_occupancy = Bitboard::new(0).set(42).set(43).set(34);
-        let opposite_pawn_occupancy = Bitboard::new(0).set(12);
-        let score = evaluate_pawns(pawn_occupancy, opposite_pawn_occupancy, false);
-
-        assert_eq!(score, 10);
     }
 }

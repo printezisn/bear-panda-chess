@@ -215,25 +215,11 @@ impl State {
             ((middle_game_score * middle_game_phase + end_game_score * end_game_phase) / 24) as i16;
 
         if white_side {
-            score += evaluate_pawns(
-                self.piece_bitboard[Piece::WhitePawn as usize],
-                self.piece_bitboard[Piece::BlackPawn as usize],
-                true,
-            ) - evaluate_pawns(
-                self.piece_bitboard[Piece::BlackPawn as usize],
-                self.piece_bitboard[Piece::WhitePawn as usize],
-                false,
-            );
+            score += evaluate_pawns(self.piece_bitboard[Piece::WhitePawn as usize], true)
+                - evaluate_pawns(self.piece_bitboard[Piece::BlackPawn as usize], false);
         } else {
-            score += evaluate_pawns(
-                self.piece_bitboard[Piece::BlackPawn as usize],
-                self.piece_bitboard[Piece::WhitePawn as usize],
-                false,
-            ) - evaluate_pawns(
-                self.piece_bitboard[Piece::WhitePawn as usize],
-                self.piece_bitboard[Piece::BlackPawn as usize],
-                true,
-            );
+            score += evaluate_pawns(self.piece_bitboard[Piece::BlackPawn as usize], false)
+                - evaluate_pawns(self.piece_bitboard[Piece::WhitePawn as usize], true);
         }
 
         score
