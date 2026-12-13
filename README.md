@@ -61,26 +61,26 @@ Invalid commands are reported on standard error and do not stop the engine.
 
 ### Standard commands
 
-| Command                          | Behaviour                                                                                                    |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `uci`                            | Prints `id name`, `id author`, the supported options (see below) and `uciok`.                                |
-| `isready`                        | Prints `readyok`. It is answered immediately, even while a search is running.                                |
-| `ucinewgame`                     | Resets the position to the starting position and clears the search state, including the transposition table (which keeps the configured `Hash` size). |
-| `setoption name <id> [value <x>]` | Sets an option (see below). Unknown options are ignored.                                                     |
-| `position startpos [moves ...]`  | Sets the starting position and plays the listed moves.                                                       |
-| `position fen <fen> [moves ...]` | Sets a position from a FEN string (all six fields are required) and plays the listed moves.                  |
-| `go ...`                         | Starts a search and prints `bestmove` when it ends (see below).                                              |
-| `stop`                           | Stops the current search. The best move found so far is returned.                                            |
-| `quit`                           | Exits the engine. It also stops a running search first.                                                      |
+| Command                           | Behaviour                                                                                                                                             |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uci`                             | Prints `id name`, `id author`, the supported options (see below) and `uciok`.                                                                         |
+| `isready`                         | Prints `readyok`. It is answered immediately, even while a search is running.                                                                         |
+| `ucinewgame`                      | Resets the position to the starting position and clears the search state, including the transposition table (which keeps the configured `Hash` size). |
+| `setoption name <id> [value <x>]` | Sets an option (see below). Unknown options are ignored.                                                                                              |
+| `position startpos [moves ...]`   | Sets the starting position and plays the listed moves.                                                                                                |
+| `position fen <fen> [moves ...]`  | Sets a position from a FEN string (all six fields are required) and plays the listed moves.                                                           |
+| `go ...`                          | Starts a search and prints `bestmove` when it ends (see below).                                                                                       |
+| `stop`                            | Stops the current search. The best move found so far is returned.                                                                                     |
+| `quit`                            | Exits the engine. It also stops a running search first.                                                                                               |
 
 ### Options
 
-| Option          | Type   | Default | Range   | Meaning |
-| --------------- | ------ | ------- | ------- | ------- |
+| Option          | Type   | Default | Range   | Meaning                                                                                                                                                                                             |
+| --------------- | ------ | ------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Hash`          | spin   | 16      | 1-1024  | Transposition table size in MiB. The table always has a power-of-two number of buckets, so the size is rounded down (for example 100 MiB becomes 64 MiB). Changing it allocates a new, empty table. |
-| `Threads`       | spin   | 4       | 1-16    | Number of search threads (the main thread plus helpers). |
-| `Clear Hash`    | button |         |         | Empties the transposition table. |
-| `Move Overhead` | spin   | 100     | 0-10000 | Milliseconds subtracted from the time budget of every move, to allow for GUI and network lag. The remaining budget never goes below 10 ms. It does not apply to `infinite` or `depth` searches. |
+| `Threads`       | spin   | 4       | 1-16    | Number of search threads (the main thread plus helpers).                                                                                                                                            |
+| `Clear Hash`    | button |         |         | Empties the transposition table.                                                                                                                                                                    |
+| `Move Overhead` | spin   | 100     | 0-10000 | Milliseconds subtracted from the time budget of every move, to allow for GUI and network lag. The remaining budget never goes below 10 ms. It does not apply to `infinite` or `depth` searches.     |
 
 A value outside the range falls back to the default. Option names are case-sensitive.
 
@@ -97,7 +97,7 @@ Moves use long algebraic (coordinate) notation, for example `e2e4` or `e7e8q` fo
 | `depth <n>`                | Search to this depth.                                                     |
 | `infinite`                 | Search until `stop` is received (or the maximum depth of 128 is reached). |
 
-Parameters not given fall back to defaults. With no limit at all, the engine assumes a 30 minute game. When `depth` is given (and no `movetime`), the search runs to that depth with no time limit. When it has a clock, it spends `(remaining time + increment) / remaining moves` on the move, where the remaining move count is `movestogo` if given, or otherwise estimated from a 60-move game model based on the move number (after move 60 it assumes 20 more moves). During the first 10 moves of the game it spends only half of that budget, because opening moves matter less and the time is better spent in the middlegame. The `Move Overhead` option is then subtracted from the result.
+Parameters not given fall back to defaults. With no limit at all, the engine assumes a 30 minute game. When `depth` is given (and no `movetime`), the search runs to that depth with no time limit. When it has a clock, it spends `(remaining time + increment) / remaining moves` on the move, where the remaining move count is `movestogo` if given, or otherwise estimated from a 45-move game model based on the move number (after move 45 it assumes 20 more moves). During the first 10 moves of the game it spends only half of that budget, because opening moves matter less and the time is better spent in the middlegame. The `Move Overhead` option is then subtracted from the result.
 
 While searching, the engine prints one `info` line per completed iteration of iterative deepening:
 
@@ -210,10 +210,10 @@ The static evaluation is the [PeSTO](https://www.chessprogramming.org/PeSTO's_Ev
 
 On top of PeSTO, a pawn structure term is added for each side, and the evaluation uses White's value minus Black's. It loops over the pawns of one colour and applies:
 
-| Term           | Value                                                                                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Doubled pawns  | -20 centipawns for each extra pawn on a file, counted once per file.                                                                                                          |
-| Isolated pawn  | -10 centipawns for each pawn that has no friendly pawn on an adjacent file.                                                                                                   |
+| Term          | Value                                                                       |
+| ------------- | --------------------------------------------------------------------------- |
+| Doubled pawns | -20 centipawns for each extra pawn on a file, counted once per file.        |
+| Isolated pawn | -10 centipawns for each pawn that has no friendly pawn on an adjacent file. |
 
 The masks used to test these conditions are computed at compile time. The pawn term is not incremental, so it is recomputed on every evaluation. When it was first added, together with a passed pawn bonus, it cost roughly 10% of the search speed; the cost has not been measured again since. The weights are hand-picked and untuned, and they are the same in the middlegame and in the endgame.
 
