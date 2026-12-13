@@ -4,7 +4,9 @@ A UCI chess engine written from scratch in Rust, built to search as deep as poss
 
 The engine speaks the [UCI protocol](https://www.chessprogramming.org/UCI) on standard input and output, so it works with any UCI GUI (for example BanksiaGUI, Arena, or Cute Chess) and can be wrapped by bridges such as `lichess-bot`.
 
-On my development machine it searches about 11 million nodes per second per thread. With a single thread it reaches depth 18 from the starting position in about two minutes. The search is multithreaded ([Lazy SMP](#parallel-search-lazy-smp)): in an early test with several threads, the same depth took about 25 seconds.
+On my development machine (a Mac with an Apple M3 Pro) the main search thread runs at roughly 9 to 10 million nodes per second. The search is multithreaded ([Lazy SMP](#parallel-search-lazy-smp)): with four threads it reaches depth 18 from the starting position in roughly 30 to 50 seconds. The exact time varies from run to run, because the threads race each other.
+
+Run as a Lichess bot (see [Playing online](#playing-online)), it settled at a rating between 2100 and 2200 in the pool of bots it was matched against. That is a rating against other bots, not a measured human rating.
 
 ## Contents
 
@@ -14,6 +16,7 @@ On my development machine it searches about 11 million nodes per second per thre
 - [Architecture](#architecture)
 - [Search techniques](#search-techniques)
 - [Evaluation](#evaluation)
+- [Playing online](#playing-online)
 - [Testing](#testing)
 - [Current limitations](#current-limitations)
 - [Further reading](#further-reading)
@@ -94,7 +97,7 @@ Moves use long algebraic (coordinate) notation, for example `e2e4` or `e7e8q` fo
 | `depth <n>`                | Search to this depth.                                                     |
 | `infinite`                 | Search until `stop` is received (or the maximum depth of 128 is reached). |
 
-Parameters not given fall back to defaults. With no limit at all, the engine assumes a 30 minute game. When `depth` is given (and no `movetime`), the search runs to that depth with no time limit. When it has a clock, it spends `(remaining time + increment) / remaining moves` on the move, where the remaining move count is `movestogo` if given, or otherwise estimated from a 45-move game model based on the move number.
+Parameters not given fall back to defaults. With no limit at all, the engine assumes a 30 minute game. When `depth` is given (and no `movetime`), the search runs to that depth with no time limit. When it has a clock, it spends `(remaining time + increment) / remaining moves` on the move, where the remaining move count is `movestogo` if given, or otherwise estimated from a 60-move game model based on the move number (after move 60 it assumes 20 more moves). During the first 10 moves of the game it spends only half of that budget, because opening moves matter less and the time is better spent in the middlegame. The `Move Overhead` option is then subtracted from the result.
 
 While searching, the engine prints one `info` line per completed iteration of iterative deepening:
 
@@ -128,7 +131,9 @@ src/
     sliding_attacks/            rook, bishop and queen magic bitboards
     state.rs                    position, move generation, make/unmake, legality
     zobrist.rs                  Zobrist hashing
-    pesto.rs                    PeSTO evaluation tables
+    evaluation/
+      pesto.rs                  PeSTO evaluation tables
+      pawn.rs                   pawn structure evaluation (doubled, isolated)
   engine/
     search.rs                   iterative deepening, alpha-beta, quiescence, pruning
     transposition_table.rs      transposition table
@@ -203,6 +208,21 @@ Only the main thread prints `info` lines and chooses the move, so the `nodes` an
 
 The static evaluation is the [PeSTO](https://www.chessprogramming.org/PeSTO's_Evaluation_Function) function: material plus [piece-square tables](https://www.chessprogramming.org/Piece-Square_Tables), with separate middlegame and endgame values for every piece and square. The two scores are blended with a [tapered evaluation](https://www.chessprogramming.org/Tapered_Eval) based on the amount of material left on the board (the game phase). The score is updated incrementally in make/unmake instead of being recomputed from scratch at every node. Values are in centipawns (a pawn is roughly 100).
 
+On top of PeSTO, a pawn structure term is added for each side, and the evaluation uses White's value minus Black's. It loops over the pawns of one colour and applies:
+
+| Term           | Value                                                                                                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Doubled pawns  | -20 centipawns for each extra pawn on a file, counted once per file.                                                                                                          |
+| Isolated pawn  | -10 centipawns for each pawn that has no friendly pawn on an adjacent file.                                                                                                   |
+
+The masks used to test these conditions are computed at compile time. The pawn term is not incremental, so it is recomputed on every evaluation. When it was first added, together with a passed pawn bonus, it cost roughly 10% of the search speed; the cost has not been measured again since. The weights are hand-picked and untuned, and they are the same in the middlegame and in the endgame.
+
+Two other terms were tried and removed because the engine seemed to play worse with them in games against other bots: a king safety term (a pawn shield in front of a castled king, plus penalties for open files next to the king, fading out with the game phase), and a passed pawn bonus (10 centipawns per rank advanced). The PeSTO pawn tables already reward advanced pawns, which may be why the second one did not help.
+
+## Playing online
+
+The engine can play on Lichess as a bot through [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot), which connects to a Lichess BOT account and talks to the engine over UCI. In lichess-bot's `config.yml`, set the engine's `dir` and `name` to the release binary and `protocol` to `uci`, and pass options under `uci_options` (the engine supports `Hash`, `Threads` and `Move Overhead`). Raise `Move Overhead` if the bot loses time to network lag. Keep `config.yml` and the API token out of version control.
+
 ## Testing
 
 ```sh
@@ -216,8 +236,8 @@ The unit tests cover bitboards, FEN parsing, notation, attack tables, magic bitb
 - **Helpers are identical.** Helper threads run the same search as the main thread, with no variation in start depth or move ordering, so they duplicate some work. They also use Rust's default thread stack size.
 - **Options.** Only `Hash`, `Threads`, `Clear Hash` and `Move Overhead` exist. Out-of-range values fall back to the default instead of being clamped, option names are case-sensitive, and changing `Hash` or clearing it allocates a new table, which is slow for large sizes.
 - **`go` parameters.** `searchmoves`, `nodes`, `mate` and `ponder` are not supported.
-- **Time management is basic.** There is no safety margin for GUI/network lag, no early stop for forced mates or positions with a single legal move, and the soft limit is a simple estimate (the next iteration is assumed to take no longer than the last one), so some iterations are still started and aborted. Each helper thread also applies the soft limit on its own timing.
-- **Evaluation.** Only material and piece-square tables are used: there is no king safety, pawn structure, mobility or NNUE.
+- **Time management is basic.** The only safety margin for GUI/network lag is the fixed `Move Overhead` option, and there is no early stop for forced mates or positions with a single legal move, and the soft limit is a simple estimate (the next iteration is assumed to take no longer than the last one), so some iterations are still started and aborted. Each helper thread also applies the soft limit on its own timing.
+- **Evaluation.** Material, piece-square tables and a simple pawn structure term (doubled and isolated pawns, untuned, and the same in the middlegame and endgame). There is no king safety or passed pawn evaluation (both were tried and removed), mobility, piece bonuses or NNUE.
 - **Search.** There is no static exchange evaluation (SEE), futility pruning, or aspiration windows.
 
 ## Further reading
