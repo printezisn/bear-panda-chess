@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 const DEFAULT_PLAYER_START_TIME: u64 = 30_000 * 60; // 30 mins
-const DEFAULT_MAX_MOVES: u64 = 45;
+const DEFAULT_MAX_MOVES: u64 = 60;
 const DEFAULT_MAX_MOVES_AFTER_LIMIT: u64 = 20;
 const MIN_SEARCH_BOUND: i16 = -31_000;
 const MAX_SEARCH_BOUND: i16 = 31_000;
